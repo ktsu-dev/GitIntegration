@@ -8,6 +8,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using ktsu.Semantics.Paths;
+using ktsu.Semantics.Strings;
+
 /// <summary>
 /// Exercises <c>Init(path).Bare()</c> against a real git binary, on targets that already hold a
 /// repository.
@@ -65,6 +68,39 @@ public class GitBareInitTests
 
 		Assert.IsFalse(first.AlreadyExisted);
 		Assert.IsTrue(second.AlreadyExisted);
+	}
+
+	[TestMethod]
+	[DataRow(true, false)]
+	[DataRow(false, false)]
+	[DataRow(false, true)]
+	public async Task UnsafeGitDirectoryTargetsFailWithoutChangesAsync(bool existingBare, bool requestBare)
+	{
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+		using TemporaryRepository temporary = new();
+		GitClient client = IntegrationGitFixture.CreateClient();
+		IGitInitBuilder setup = client.Init(temporary.Root);
+		await (existingBare ? setup.Bare() : setup).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		string directory = existingBare ? temporary.RootPath : Path.Combine(temporary.RootPath, ".git");
+		string config = Path.Combine(directory, "config");
+		byte[] beforeConfig = File.ReadAllBytes(config);
+		string[] beforeEntries = [.. Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal)];
+		IGitInitBuilder builder = client.Init(directory.As<AbsoluteDirectoryPath>());
+		if (requestBare)
+		{
+			builder.Bare();
+		}
+
+		GitCommandException exception = await Assert.ThrowsExactlyAsync<GitCommandException>(
+			async () => await builder.ExecuteAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+		Assert.AreEqual(-1, exception.ExitCode);
+		GitResult<GitInitResult> result = await builder.TryExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.IsFalse(result.Success);
+		Assert.AreEqual(-1, result.Error?.ExitCode);
+		CollectionAssert.AreEqual(beforeConfig, File.ReadAllBytes(config));
+		CollectionAssert.AreEqual(beforeEntries, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal).ToArray());
 	}
 
 	public TestContext TestContext { get; set; } = null!;
