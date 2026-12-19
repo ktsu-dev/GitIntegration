@@ -232,6 +232,54 @@ public class GitCommandBuilderTests
 	}
 
 	[TestMethod]
+	public async Task ExecuteThrowsRepositoryNotFoundWhenTheRepositoryDirectoryIsGoneAsync()
+	{
+		// #334: git runs as `git -C <dir>`, and when <dir> has been deleted it fails before any
+		// repository lookup, with "cannot change to" rather than "not a git repository".
+		using TemporaryRepository temporary = new();
+		string gone = Path.Join(temporary.RootPath, "gone");
+
+		RecordingGitProcessRunner runner = new()
+		{
+			ExitCode = 128,
+			StandardError = $"fatal: cannot change to '{gone}': No such file or directory\n",
+		};
+		EchoBuilder builder = new(runner, gone.As<AbsoluteDirectoryPath>());
+
+		await Assert.ThrowsExactlyAsync<GitRepositoryNotFoundException>(
+			async () => await builder.ExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false)).ConfigureAwait(false);
+	}
+
+	[TestMethod]
+	public void ClassifiesCannotChangeToOnlyForTheRepositoryOwnDirectory()
+	{
+		using TemporaryRepository temporary = new();
+		string gone = Path.Join(temporary.RootPath, "gone");
+		string elsewhere = Path.Join(temporary.RootPath, "elsewhere");
+		AbsoluteDirectoryPath existing = temporary.Root;
+
+		// The scoped directory itself, named by git, whether or not it is still there.
+		Assert.IsTrue(GitCommandBuilder<string>.IsRepositoryNotFound(
+			$"fatal: cannot change to '{gone}': No such file or directory\n", gone.As<AbsoluteDirectoryPath>()));
+		Assert.IsTrue(GitCommandBuilder<string>.IsRepositoryNotFound(
+			$"fatal: cannot change to '{gone}{Path.DirectorySeparatorChar}': No such file or directory\n", gone.As<AbsoluteDirectoryPath>()));
+		Assert.IsTrue(GitCommandBuilder<string>.IsRepositoryNotFound(
+			$"fatal: cannot change to '{temporary.RootPath}': Permission denied\n", existing));
+
+		// Another path while the scoped directory still exists: some other failure, not ours.
+		Assert.IsFalse(GitCommandBuilder<string>.IsRepositoryNotFound(
+			$"fatal: cannot change to '{elsewhere}': No such file or directory\n", existing));
+
+		// Another path, but the scoped directory is gone too: the repository is missing.
+		Assert.IsTrue(GitCommandBuilder<string>.IsRepositoryNotFound(
+			$"fatal: cannot change to '{elsewhere}': No such file or directory\n", gone.As<AbsoluteDirectoryPath>()));
+
+		// No scoped directory gives nothing to compare against.
+		Assert.IsFalse(GitCommandBuilder<string>.IsRepositoryNotFound(
+			$"fatal: cannot change to '{gone}': No such file or directory\n", null));
+	}
+
+	[TestMethod]
 	public async Task TryExecuteReturnsErrorInsteadOfThrowingAsync()
 	{
 		RecordingGitProcessRunner runner = new() { ExitCode = 1, StandardError = "boom" };
