@@ -216,7 +216,7 @@ public sealed class GitHubDeviceFlow(GitHubOAuthClientId clientId, IReadOnlyList
 		using HttpRequestMessage request = CreateJsonRequest(
 			DeviceCodeEndpoint, JsonSerializer.Serialize(requestBody, GitHubDeviceFlowJsonContext.Default.GitHubDeviceCodeRequestBody));
 
-		using HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+		using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "GitHub", cancellationToken).ConfigureAwait(false);
 		string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
 		if (!response.IsSuccessStatusCode)
@@ -325,7 +325,7 @@ public sealed class GitHubDeviceFlow(GitHubOAuthClientId clientId, IReadOnlyList
 			}
 
 			using HttpRequestMessage request = CreateJsonRequest(AccessTokenEndpoint, requestJson);
-			using HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+			using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "GitHub", cancellationToken).ConfigureAwait(false);
 			string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
 			if (!response.IsSuccessStatusCode)

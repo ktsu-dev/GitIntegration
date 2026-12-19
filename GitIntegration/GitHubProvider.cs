@@ -119,6 +119,11 @@ public sealed class GitHubProvider : GitProvider
 		{
 			throw Translate(exception);
 		}
+		catch (Exception exception) when (HostingTransport.IsTransportFailure(exception, cancellationToken))
+		{
+			// Octokit reports neither a transport failure nor its own timeout as an ApiException.
+			throw HostingTransport.Unreachable("GitHub", exception);
+		}
 	}
 
 	/// <summary>
@@ -249,6 +254,11 @@ public sealed class GitHubProvider : GitProvider
 		{
 			throw Translate(exception);
 		}
+		catch (Exception exception) when (HostingTransport.IsTransportFailure(exception, cancellationToken))
+		{
+			// Octokit reports neither a transport failure nor its own timeout as an ApiException.
+			throw HostingTransport.Unreachable("GitHub", exception);
+		}
 	}
 
 	/// <inheritdoc/>
@@ -289,6 +299,11 @@ public sealed class GitHubProvider : GitProvider
 		catch (ApiException exception)
 		{
 			throw Translate(exception);
+		}
+		catch (Exception exception) when (HostingTransport.IsTransportFailure(exception, cancellationToken))
+		{
+			// Octokit reports neither a transport failure nor its own timeout as an ApiException.
+			throw HostingTransport.Unreachable("GitHub", exception);
 		}
 	}
 
