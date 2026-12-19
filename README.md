@@ -565,8 +565,9 @@ GitResult<GitPushResult> result = await repository.Push()
 
 if (result.Success && result.Value!.HasRejections)
 {
-    // This is still result.Success == true: TryExecuteAsync only fails when git never reached
-    // the remote at all. A rejection is reported as data, not as GitResult failure.
+    // This is still result.Success == true: a rejection is reported as data, not as GitResult
+    // failure. TryExecuteAsync fails when the push failed for any other reason, including a
+    // remote with several pushurls where git updated one and could not reach another.
     Console.WriteLine("Push ran but at least one reference was rejected — check result.Value.Updates.");
 }
 ```
