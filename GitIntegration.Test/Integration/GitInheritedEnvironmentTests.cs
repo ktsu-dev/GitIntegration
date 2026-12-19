@@ -2,8 +2,6 @@
 
 namespace ktsu.GitIntegration.Test;
 
-using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -108,29 +106,6 @@ public class GitInheritedEnvironmentTests
 		_ = await init.Repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
 		_ = await init.Repository.Commit("seed".As<GitCommitMessage>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
 		return init.Repository;
-	}
-
-	/// <summary>Sets environment variables on this process and restores their previous values on dispose.</summary>
-	private sealed class EnvironmentScope : IDisposable
-	{
-		private readonly Dictionary<string, string?> _previous = new(StringComparer.Ordinal);
-
-		public EnvironmentScope(Dictionary<string, string> values)
-		{
-			foreach ((string name, string value) in values)
-			{
-				_previous[name] = Environment.GetEnvironmentVariable(name);
-				Environment.SetEnvironmentVariable(name, value);
-			}
-		}
-
-		public void Dispose()
-		{
-			foreach ((string name, string? value) in _previous)
-			{
-				Environment.SetEnvironmentVariable(name, value);
-			}
-		}
 	}
 
 	public TestContext TestContext { get; set; } = null!;
