@@ -245,7 +245,9 @@ Non-obvious, load-bearing design points:
    lost. `TryExecuteAsync` returns that same result as a value and leaves the caller to check
    `GitPushResult.HasRejections` — git ran and said exactly what happened, which is what "try"
    should surface rather than forcing a caller to catch an exception for an outcome git already
-   described in full.
+   described in full. Only a record that *is* a rejection counts: with several `pushurl`s, git can
+   print the updates for the URL it reached and then exit 128 on the next, and that partial push is
+   an ordinary failure from both entry points, with git's stderr kept (#162).
 
    `Fetch` follows the same split for a refused reference, such as a tag the remote moved: git
    exits 1, updates everything else, and reports the refusal only as a `!` porcelain record on
