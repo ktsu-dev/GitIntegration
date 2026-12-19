@@ -279,6 +279,8 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 
 	private const string NotARepository = "not a git repository";
 
+	private const string CannotChangeTo = "cannot change to '";
+
 	/// <summary>
 	/// Decides whether a diagnostic says the repository the command was scoped to is missing.
 	/// </summary>
@@ -298,6 +300,14 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 	/// submodule checkout whose administrative directory has gone. Any other path is a failure
 	/// further in, and stays a plain <see cref="GitCommandException"/> carrying git's message.
 	/// </para>
+	/// <para>
+	/// Every scoped verb runs as <c>git -C &lt;dir&gt;</c>, so when that directory has been deleted, as
+	/// when a user removes a linked worktree's folder in a file manager, git fails before it looks
+	/// for a repository at all: <c>cannot change to '&lt;dir&gt;': No such file or directory</c>. That
+	/// counts too, but only when the path git names is <paramref name="repositoryPath"/> or the
+	/// scoped directory no longer exists, so a failure to enter some other directory stays a plain
+	/// <see cref="GitCommandException"/>.
+	/// </para>
 	/// </remarks>
 	/// <param name="diagnostic">The text git wrote to explain the failure.</param>
 	/// <param name="repositoryPath">The directory the command ran in, if it was scoped to one.</param>
@@ -305,6 +315,11 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 	internal static bool IsRepositoryNotFound(string diagnostic, AbsoluteDirectoryPath? repositoryPath)
 	{
 		Ensure.NotNull(diagnostic);
+
+		if (IsScopedDirectoryUnreachable(diagnostic, repositoryPath))
+		{
+			return true;
+		}
 
 		int index = diagnostic.IndexOf(NotARepository, StringComparison.OrdinalIgnoreCase);
 
@@ -341,6 +356,48 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 		// moved there.
 		return SamePath(Resolve(repositoryPath.WeakString, reported), own.Value.GitDirectory)
 			|| SamePath(Resolve(own.Value.Top, reported), own.Value.GitDirectory);
+	}
+
+	/// <summary>
+	/// Decides whether a diagnostic says git could not enter the directory the command was scoped to.
+	/// </summary>
+	/// <param name="diagnostic">The text git wrote to explain the failure.</param>
+	/// <param name="repositoryPath">The directory the command ran in, if it was scoped to one.</param>
+	/// <returns>
+	/// <see langword="true"/> when git reports <c>cannot change to</c> for <paramref name="repositoryPath"/>
+	/// itself, or for any path while <paramref name="repositoryPath"/> no longer exists.
+	/// </returns>
+	private static bool IsScopedDirectoryUnreachable(string diagnostic, AbsoluteDirectoryPath? repositoryPath)
+	{
+		if (repositoryPath is null)
+		{
+			return false;
+		}
+
+		int index = diagnostic.IndexOf(CannotChangeTo, StringComparison.OrdinalIgnoreCase);
+
+		if (index < 0)
+		{
+			return false;
+		}
+
+		int start = index + CannotChangeTo.Length;
+		int end = diagnostic.IndexOf("':", start, StringComparison.Ordinal);
+
+		try
+		{
+			if (end > start && SamePath(Path.GetFullPath(diagnostic[start..end]), Path.GetFullPath(repositoryPath.WeakString)))
+			{
+				return true;
+			}
+
+			return !Directory.Exists(repositoryPath.WeakString);
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+		{
+			// Classification is best effort. A path that cannot be compared keeps the generic exception.
+			return false;
+		}
 	}
 
 	/// <summary>
