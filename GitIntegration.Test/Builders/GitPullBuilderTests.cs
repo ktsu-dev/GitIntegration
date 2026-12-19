@@ -27,6 +27,7 @@ public class GitPullBuilderTests
 			"--no-pager",
 			"-c", "core.quotepath=false",
 			"-c", "color.ui=false",
+			"-c", "rebase.backend=merge",
 			"pull",
 		];
 		CollectionAssert.AreEqual(expectedArguments, builder.BuildArguments().ToArray());
@@ -80,6 +81,7 @@ public class GitPullBuilderTests
 			"--no-pager",
 			"-c", "core.quotepath=false",
 			"-c", "color.ui=false",
+			"-c", "rebase.backend=merge",
 			"pull",
 			"--no-rebase",
 			"--ff",
@@ -121,6 +123,7 @@ public class GitPullBuilderTests
 			"--no-pager",
 			"-c", "core.quotepath=false",
 			"-c", "color.ui=false",
+			"-c", "rebase.backend=merge",
 			"pull",
 			"--ff-only",
 			"--no-rebase",

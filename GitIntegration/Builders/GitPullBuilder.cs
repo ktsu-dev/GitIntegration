@@ -223,6 +223,14 @@ internal sealed class GitPullBuilder(IGitProcessRunner runner, AbsoluteDirectory
 				"the other insists on making one.");
 		}
 
+		// CreateException tells a rebase conflict from a merge one by the sequencer's "could not
+		// apply", which only the merge backend prints. A host's rebase.backend=apply stops with
+		// neither that nor a rebase-merge directory, so a caller following Kind would run merge
+		// --abort on a repository that is mid-rebase (ktsu-dev/GitIntegration#326). Pinned on every
+		// pull, not only Rebase(), because pull.rebase can pick a rebase the caller never asked for.
+		// A -c on the vector beats every config file, and has to precede the subcommand.
+		arguments.Add("-c");
+		arguments.Add("rebase.backend=merge");
 		arguments.Add("pull");
 		AppendProgressFlag(arguments);
 
@@ -307,7 +315,8 @@ internal sealed class GitPullBuilder(IGitProcessRunner runner, AbsoluteDirectory
 	/// Which of the two stopped is read from the same output rather than from the argument vector,
 	/// because a pull without <c>Merge()</c> or <c>Rebase()</c> follows <c>pull.rebase</c>
 	/// (ktsu-dev/GitIntegration#242). The rebase sequencer reports the commit it could not replay
-	/// as "could not apply" on standard error, which a merge never does.
+	/// as "could not apply" on standard error, which a merge never does. Every pull pins
+	/// <c>rebase.backend=merge</c> so that the sequencer is the backend that runs (#326).
 	/// </para>
 	/// </remarks>
 	/// <param name="result">The failed invocation outcome.</param>
