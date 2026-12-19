@@ -396,6 +396,10 @@ Non-obvious, load-bearing design points:
     `Checkout()` pins `--no-recurse-submodules` unless `RecursingSubmodules()` was called: checkout
     honours a host's `submodule.recurse=true`, which would otherwise make `Force()` discard uncommitted
     work inside a submodule the caller never asked to touch (#285).
+    `Status()` also passes `-c status.renames=true` ahead of `status`: a host's `status.renames` (or
+    `diff.renames`) of `false` split a staged move into a delete plus an add with no `OriginalPath`,
+    and `copies` reported an added file as `Copied`. `--find-renames` is not enough, because status
+    still honours `copies` with it (#156).
 
 15. **`Log()` passes `--no-show-signature`.** With `log.showSignature=true`, which is common among
     people who sign commits, git prints each signed commit's verification to standard output ahead
