@@ -756,6 +756,62 @@ public class GitRemoteSyncTests
 		Assert.IsTrue(Directory.Exists(Path.Join(firstDirectory.RootPath, ".git", "rebase-merge")));
 	}
 
+	[TestMethod]
+	public async Task AConflictingRebasePullUnderTheApplyBackendReportsARebaseConflictAsync()
+	{
+		// rebase.backend=apply stops on a conflict without the sequencer's "could not apply", so
+		// the pull pins the merge backend rather than misreport a rebase as a merge (#326).
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository remoteDirectory = new();
+		using TemporaryRepository firstDirectory = new();
+		using TemporaryRepository secondDirectory = new();
+
+		GitRepository first = await CreateConflictingHistoriesAsync(
+			remoteDirectory, firstDirectory, secondDirectory, cancellationToken).ConfigureAwait(false);
+
+		_ = await new GitTextBuilder(first.ProcessRunner!, first.LocalPath!, "config", "rebase.backend", "apply")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		GitPullConflictException exception = await Assert.ThrowsExactlyAsync<GitPullConflictException>(
+			async () => await first.Pull().FromRemote(Origin).WithBranch(Main).Rebase()
+				.ExecuteAsync(cancellationToken).ConfigureAwait(false))
+			.ConfigureAwait(false);
+
+		Assert.AreEqual(GitPullConflictKind.Rebase, exception.Kind);
+		StringAssert.Contains(exception.Message, "mid-rebase");
+		Assert.IsTrue(Directory.Exists(Path.Join(firstDirectory.RootPath, ".git", "rebase-merge")));
+	}
+
+	[TestMethod]
+	public async Task APlainPullFollowingPullRebaseUnderTheApplyBackendReportsARebaseConflictAsync()
+	{
+		// The same host setting reaches a plain Pull() when pull.rebase picks a rebase (#326).
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository remoteDirectory = new();
+		using TemporaryRepository firstDirectory = new();
+		using TemporaryRepository secondDirectory = new();
+
+		GitRepository first = await CreateConflictingHistoriesAsync(
+			remoteDirectory, firstDirectory, secondDirectory, cancellationToken).ConfigureAwait(false);
+
+		_ = await new GitTextBuilder(first.ProcessRunner!, first.LocalPath!, "config", "pull.rebase", "true")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await new GitTextBuilder(first.ProcessRunner!, first.LocalPath!, "config", "rebase.backend", "apply")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		GitPullConflictException exception = await Assert.ThrowsExactlyAsync<GitPullConflictException>(
+			async () => await first.Pull().FromRemote(Origin).WithBranch(Main)
+				.ExecuteAsync(cancellationToken).ConfigureAwait(false))
+			.ConfigureAwait(false);
+
+		Assert.AreEqual(GitPullConflictKind.Rebase, exception.Kind);
+		Assert.IsTrue(Directory.Exists(Path.Join(firstDirectory.RootPath, ".git", "rebase-merge")));
+	}
+
 	/// <summary>
 	/// Builds a remote and two clones whose <c>main</c> branches change the same line, and returns
 	/// the first, whose next pull from <c>origin</c> conflicts.
