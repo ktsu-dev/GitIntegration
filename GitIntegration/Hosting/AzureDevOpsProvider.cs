@@ -149,7 +149,7 @@ public sealed class AzureDevOpsProvider : GitProvider
 		using HttpRequestMessage request = new(HttpMethod.Get, requestUri);
 		ApplyAuthentication(request, credential);
 
-		using HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+		using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "Azure DevOps", cancellationToken).ConfigureAwait(false);
 		string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
 		if (!response.IsSuccessStatusCode)
@@ -212,7 +212,7 @@ public sealed class AzureDevOpsProvider : GitProvider
 			using HttpRequestMessage request = new(HttpMethod.Get, BuildPullRequestListUri(repositoryIdentifier, skip));
 			ApplyAuthentication(request, credential);
 
-			using HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+			using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "Azure DevOps", cancellationToken).ConfigureAwait(false);
 			string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
 			if (!response.IsSuccessStatusCode)
@@ -289,7 +289,7 @@ public sealed class AzureDevOpsProvider : GitProvider
 		};
 		ApplyAuthentication(request, credential);
 
-		using HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+		using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "Azure DevOps", cancellationToken).ConfigureAwait(false);
 		string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
 		if (!response.IsSuccessStatusCode)
