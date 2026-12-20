@@ -919,7 +919,7 @@ The shared contract every verb builder implements. A builder is single-use and n
 | `IGitPushBuilder` | `ToRemote(GitRemoteName)`, `WithBranch(GitBranchName)`, `SettingUpstream()`, `Force()`, `ForceWithLease()`, `DeletingRemoteBranch()`, `DryRun()`, `CheckingSubmodules(GitSubmodulePushCheck)`, `ReportingProgress(IProgress<string>)` | `GitPushResult` |
 | `IGitSubmoduleUpdateBuilder` | `Initialize()`, `Recursive()`, `FromRemote()`, `Force()`, `WithDepth(int)`, `ReportingProgress(IProgress<string>)` | `GitCompleted` |
 | `IGitWorktreeAddBuilder` | `CheckingOut(GitBranchName)`, `CreatingBranch(GitBranchName)`, `CreatingOrResettingBranch(GitBranchName)`, `Detached()`, `From(GitRefName)`, `Force()`, `WithoutCheckout()` | `GitCompleted` |
-| `IGitWorktreeRemoveBuilder` | `Force()` | `GitCompleted` |
+| `IGitWorktreeRemoveBuilder` | `Force()`, `IncludingLocked()` (removes a locked worktree, `--force --force`) | `GitCompleted` |
 | `IGitWorktreePruneBuilder` | *(none)* | `GitCompleted` |
 
 ### Result and Execution Models
