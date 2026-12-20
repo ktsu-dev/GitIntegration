@@ -244,8 +244,11 @@ Non-obvious, load-bearing design points:
    target, and only the empty `--show-cdup` tells the second apart. The same probe refuses
    `Init(path).Bare()` on a working-tree root (#278): `git init --bare` there writes a second
    repository's `HEAD`, `config`, `objects/` and the rest into the working tree and exits 0, so the
-   builder fails with exit code -1 before git runs. A bare repository, or a non-bare `Init` on one,
-   is re-initialized as git does.
+   builder fails with exit code -1 before git runs. The same goes for a plain `Init` on a bare
+   repository, where git would nest a new empty repository in `<bare>/.git` rather than
+   re-initialize it, and for any `Init` whose target is a working copy's `.git` directory, where git
+   would nest a `.git/.git` or, with `Bare()`, set `core.bare=true` on the working copy (#318).
+   `Init(path).Bare()` on a bare repository is re-initialized as git does.
 
 5. **`Clone`'s destination check is advisory.** Git enforces the same rule itself; the pre-check
    exists only so a doomed clone fails before paying its network cost, and it is deliberately racy —
