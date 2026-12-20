@@ -140,6 +140,25 @@ public sealed class GitWorktreeParserTests
 	}
 
 	[TestMethod]
+	public void ReportsAPrunableWorktreeWithNoReasonAsPrunableWithoutOne()
+	{
+		// The prunable counterpart of ReportsALockWithNoReasonAsLockedWithoutOne: a bare "prunable"
+		// line is prunable with no reason recorded, not an empty reason and not "not prunable".
+		string output =
+			$"worktree {AbsolutePath("project-gone")}\n" +
+			"HEAD 7f3c9a1b2d4e6f8a0c2e4a6b8d0f2a4c6e8b0d2f\n" +
+			"detached\n" +
+			"prunable\n" +
+			"\n";
+
+		IReadOnlyList<GitWorktree> worktrees = GitWorktreeParser.Parse(output);
+
+		Assert.IsTrue(worktrees[0].IsPrunable);
+		Assert.IsNull(worktrees[0].PrunableReason);
+		Assert.IsFalse(worktrees[0].IsLocked);
+	}
+
+	[TestMethod]
 	public void ReadsABareWorktreeWithNeitherHeadNorBranch()
 	{
 		string output =

@@ -173,6 +173,41 @@ public sealed class GitWorktreeBuilderTests
 	}
 
 	[TestMethod]
+	public void CreatingABranchAfterDetachedDropsTheDetach()
+	{
+		// The reverse of TheLastModeSelectionWins: a later CreatingBranch must not leave --detach
+		// behind beside -b.
+		RecordingGitProcessRunner runner = new();
+		GitWorktreeAddBuilder builder = new(runner, TestPaths.Root, TestPaths.Worktree);
+		_ = builder.Detached().CreatingBranch("feature".As<GitBranchName>());
+
+		string[] arguments = [.. builder.BuildArguments()];
+
+		CollectionAssert.DoesNotContain(arguments, "--detach");
+		CollectionAssert.Contains(arguments, "-b");
+		Assert.AreEqual("feature", arguments[Array.IndexOf(arguments, "-b") + 1]);
+	}
+
+	[TestMethod]
+	public void ResettingABranchAfterCreatingOneReplacesTheFlagAndName()
+	{
+		// -b and -B are two modes of one field, so the second call replaces the first's flag and its
+		// branch name rather than emitting both.
+		RecordingGitProcessRunner runner = new();
+		GitWorktreeAddBuilder builder = new(runner, TestPaths.Root, TestPaths.Worktree);
+		_ = builder.CreatingBranch("first".As<GitBranchName>())
+			.CreatingOrResettingBranch("second".As<GitBranchName>());
+
+		string[] arguments = [.. builder.BuildArguments()];
+
+		CollectionAssert.DoesNotContain(arguments, "-b");
+		CollectionAssert.DoesNotContain(arguments, "first");
+		CollectionAssert.DoesNotContain(arguments, "--detach");
+		CollectionAssert.Contains(arguments, "-B");
+		Assert.AreEqual("second", arguments[Array.IndexOf(arguments, "-B") + 1]);
+	}
+
+	[TestMethod]
 	public void TheLastCommitIshSelectionWins()
 	{
 		// CheckingOut and From write the same operand slot, so the same resolution applies.
