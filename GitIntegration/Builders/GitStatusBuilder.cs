@@ -73,6 +73,13 @@ internal sealed class GitStatusBuilder(IGitProcessRunner runner, AbsoluteDirecto
 	private bool _includeIgnored;
 
 	/// <inheritdoc />
+	/// <remarks>
+	/// Status is what a launcher or IDE integration calls in the background, so it must not take
+	/// <c>.git/index.lock</c> to save refreshed stat data (ktsu-dev/GitIntegration#197).
+	/// </remarks>
+	protected override bool SkipsOptionalLocks => true;
+
+	/// <inheritdoc />
 	public IGitStatusBuilder WithUntrackedFiles(GitUntrackedFilesMode mode)
 	{
 		// Validated here, at the fluent call, rather than deferred to ToOptionValue inside
