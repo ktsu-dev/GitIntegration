@@ -82,7 +82,7 @@ public class GitBareInitTests
 		_ = await IntegrationGitFixture.CreateClient().Init(temporary.Root).Bare().ExecuteAsync(cancellationToken).ConfigureAwait(false);
 
 		await AssertInitIsRefusedAndChangesNothingAsync(temporary.RootPath, bare: false, cancellationToken).ConfigureAwait(false);
-		Assert.IsFalse(Directory.Exists(Path.Combine(temporary.RootPath, ".git")), "A repository was nested inside the bare one.");
+		Assert.IsFalse(Directory.Exists(Path.Join(temporary.RootPath, ".git")), "A repository was nested inside the bare one.");
 	}
 
 	[TestMethod]
@@ -94,10 +94,10 @@ public class GitBareInitTests
 
 		using TemporaryRepository temporary = new();
 		_ = await IntegrationGitFixture.CreateClient().Init(temporary.Root).ExecuteAsync(cancellationToken).ConfigureAwait(false);
-		string gitDirectory = Path.Combine(temporary.RootPath, ".git");
+		string gitDirectory = Path.Join(temporary.RootPath, ".git");
 
 		await AssertInitIsRefusedAndChangesNothingAsync(gitDirectory, bare: false, cancellationToken).ConfigureAwait(false);
-		Assert.IsFalse(Directory.Exists(Path.Combine(gitDirectory, ".git")), "A repository was nested inside the .git directory.");
+		Assert.IsFalse(Directory.Exists(Path.Join(gitDirectory, ".git")), "A repository was nested inside the .git directory.");
 	}
 
 	[TestMethod]
@@ -110,10 +110,10 @@ public class GitBareInitTests
 
 		using TemporaryRepository temporary = new();
 		_ = await IntegrationGitFixture.CreateClient().Init(temporary.Root).ExecuteAsync(cancellationToken).ConfigureAwait(false);
-		string gitDirectory = Path.Combine(temporary.RootPath, ".git");
+		string gitDirectory = Path.Join(temporary.RootPath, ".git");
 
 		await AssertInitIsRefusedAndChangesNothingAsync(gitDirectory, bare: true, cancellationToken).ConfigureAwait(false);
-		Assert.DoesNotContain("bare = true", await File.ReadAllTextAsync(Path.Combine(gitDirectory, "config"), cancellationToken).ConfigureAwait(false));
+		Assert.DoesNotContain("bare = true", await File.ReadAllTextAsync(Path.Join(gitDirectory, "config"), cancellationToken).ConfigureAwait(false));
 	}
 
 	/// <summary>
@@ -123,7 +123,7 @@ public class GitBareInitTests
 	private static async Task AssertInitIsRefusedAndChangesNothingAsync(string target, bool bare, CancellationToken cancellationToken)
 	{
 		string[] before = Snapshot(target);
-		string configBefore = await File.ReadAllTextAsync(Path.Combine(target, "config"), cancellationToken).ConfigureAwait(false);
+		string configBefore = await File.ReadAllTextAsync(Path.Join(target, "config"), cancellationToken).ConfigureAwait(false);
 		AbsoluteDirectoryPath path = target.As<AbsoluteDirectoryPath>();
 
 		IGitInitBuilder Builder()
@@ -142,7 +142,7 @@ public class GitBareInitTests
 		Assert.AreEqual(-1, result.Error?.ExitCode);
 
 		CollectionAssert.AreEqual(before, Snapshot(target));
-		Assert.AreEqual(configBefore, await File.ReadAllTextAsync(Path.Combine(target, "config"), cancellationToken).ConfigureAwait(false));
+		Assert.AreEqual(configBefore, await File.ReadAllTextAsync(Path.Join(target, "config"), cancellationToken).ConfigureAwait(false));
 	}
 
 	private static string[] Snapshot(string directory) =>
