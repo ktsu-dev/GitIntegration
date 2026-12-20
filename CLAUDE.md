@@ -87,8 +87,12 @@ Octokit, and Azure DevOps, over a raw `HttpClient`). The solution uses:
   `GitBranchName`, `GitTagName` or `GitRemoteName`: git lists dash-leading branches, tags and
   remotes that arrive through `update-ref`, a push or a hosting API (#327). `--end-of-options` is
   what keeps those names operands, so a verb that takes one must pass it through `AppendOperands`
-  or as an option's value. `worktree add -b` is the exception: git runs `git branch <name>` itself
-  with no marker, so `GitWorktreeAddBuilder` refuses a dash-leading new branch name.
+  or as an option's value. The exceptions are verbs where git runs another git command itself and
+  passes the name on with no marker: `worktree add -b` (`git branch <name>`), `pull`
+  (`git fetch --update-head-ok <remote>`, where a remote of `--upload-pack=...` runs a command) and
+  `push --recurse-submodules` (`git push <remote>` in each submodule). `GitWorktreeAddBuilder`,
+  `GitPullBuilder.FromRemote` and `GitPushBuilder.ToRemote` refuse a dash-leading name through
+  `OptionGuard`; a new verb that hands a name on like this must do the same.
 - `GitIntegration/GitProvider.cs` — the abstract hosting base: credential resolution
   (`TryGetCredential`, `ResolveCredential`), the internal `HttpMessageHandler? Handler` transport
   seam, and `CreatePullRequest(GitRepositoryName)`.

@@ -2,7 +2,6 @@
 
 namespace ktsu.GitIntegration;
 
-using System;
 using System.Collections.Generic;
 
 using ktsu.Semantics.Paths;
@@ -131,7 +130,7 @@ internal sealed class GitWorktreeAddBuilder(
 		Ensure.NotNull(branch);
 
 		_mode = AddMode.CreateBranch;
-		_branch = NewBranchName(branch);
+		_branch = OptionGuard.NotAnOption(branch.WeakString, "A new worktree branch", nameof(branch));
 		return this;
 	}
 
@@ -141,26 +140,8 @@ internal sealed class GitWorktreeAddBuilder(
 		Ensure.NotNull(branch);
 
 		_mode = AddMode.CreateOrResetBranch;
-		_branch = NewBranchName(branch);
+		_branch = OptionGuard.NotAnOption(branch.WeakString, "A new worktree branch", nameof(branch));
 		return this;
-	}
-
-	// git worktree add runs "git branch <name> <commit-ish>" itself, with no marker between them,
-	// so a dash-leading name would reach that command as an option: "-D" with commit-ish "keep"
-	// deletes the branch keep. GitBranchName allows a leading dash because git reports such names
-	// (ktsu-dev/GitIntegration#327), so the check that a new name is not an option lives here.
-	// git branch refuses to create such a name anyway.
-	private static string NewBranchName(GitBranchName branch)
-	{
-		string name = branch.WeakString;
-		if (name.StartsWith('-'))
-		{
-			throw new ArgumentException(
-				$"A new worktree branch cannot be named '{name}': git reads a name beginning with '-' as an option.",
-				nameof(branch));
-		}
-
-		return name;
 	}
 
 	/// <inheritdoc />
