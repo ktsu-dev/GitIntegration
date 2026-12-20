@@ -14,6 +14,40 @@ using ktsu.Semantics.Paths;
 internal static class GitProbes
 {
 	/// <summary>
+	/// The setting git names when it refuses to discover a bare repository through <c>-C</c>.
+	/// </summary>
+	private const string SafeBareRepositoryPhrase = "safe.bareRepository";
+
+	/// <summary>
+	/// Throws when git refused to discover a bare repository because of <c>safe.bareRepository</c>.
+	/// </summary>
+	/// <remarks>
+	/// With <c>safe.bareRepository=explicit</c> (git 2.38 and later), git accepts a bare repository
+	/// only when it is named with <c>--git-dir</c>, and this library reaches every repository through
+	/// <c>-C</c>. git then exits 128 with <c>cannot use bare repository '…' (safe.bareRepository is
+	/// 'explicit')</c>, the same exit code as "no repository here". The repository exists, so a
+	/// probe that answered "no" would send a caller into a clone that fails as "already exists", or
+	/// report it as missing with the cause lost (ktsu-dev/GitIntegration#323). This reports git's
+	/// own message instead, as discovery already does for <c>safe.directory</c>. The match relies on
+	/// the <c>LC_ALL=C</c> the runner pins.
+	/// </remarks>
+	/// <param name="result">The probe's outcome.</param>
+	/// <param name="path">The path that was probed.</param>
+	/// <exception cref="GitCommandException">git refused a bare repository at or above <paramref name="path"/>.</exception>
+	internal static void ThrowIfBareRepositoryRefused(GitResult<string> result, AbsoluteDirectoryPath path)
+	{
+		if (Ensure.NotNull(result).Error is { } error &&
+			error.StandardError.Contains(SafeBareRepositoryPhrase, StringComparison.Ordinal))
+		{
+			throw new GitCommandException(
+				$"git refused the bare repository at or above '{Ensure.NotNull(path).WeakString}': {error.StandardError.Trim()}",
+				error.ExitCode,
+				error.Arguments,
+				error.StandardError);
+		}
+	}
+
+	/// <summary>
 	/// Decides whether a path is inside a git working tree.
 	/// </summary>
 	/// <remarks>
@@ -73,6 +107,8 @@ internal static class GitProbes
 		GitResult<string> result = await new GitTextBuilder(
 			runner, path, "rev-parse", "--is-bare-repository", "--git-dir", "--is-inside-work-tree", "--show-cdup")
 			.TryExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		ThrowIfBareRepositoryRefused(result, path);
 
 		return result.Success && result.Value is not null && IsRepositoryRoot(result.Value);
 	}

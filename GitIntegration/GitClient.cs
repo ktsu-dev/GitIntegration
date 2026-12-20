@@ -109,6 +109,8 @@ public sealed class GitClient(IGitProcessRunner runner, IFileSystemProvider file
 				error.StandardError);
 		}
 
+		GitProbes.ThrowIfBareRepositoryRefused(topLevel, startingPath);
+
 		if (topLevel.Error is { } noWorkTree &&
 			noWorkTree.StandardError.Contains(NoWorkTreePhrase, StringComparison.Ordinal))
 		{

@@ -199,7 +199,11 @@ performs the upward directory walk itself — this is why `GitClient` needs no f
 of its own. A bare repository has no working tree for it to print, so when git answers "this
 operation must be run in a work tree" discovery falls back to `rev-parse --is-bare-repository
 --absolute-git-dir`, and `IsClonedAsync`'s probe likewise accepts a bare repository's root (#263). A
-non-bare repository's `.git` directory is neither. Every verb builder (`GitStatusBuilder`, `GitLogBuilder`, `GitDiffBuilder`, etc.) derives
+non-bare repository's `.git` directory is neither. Under `safe.bareRepository=explicit` git refuses a
+bare repository reached through `-C` with the same exit code as "no repository", so discovery,
+`IsClonedAsync` and the `Init` probe all go through `GitProbes.ThrowIfBareRepositoryRefused` and throw
+git's message rather than answer "not there" (#323). The verbs themselves still use `-C`, so a bare
+repository stays unusable on such a host until they can address it with `--git-dir`. Every verb builder (`GitStatusBuilder`, `GitLogBuilder`, `GitDiffBuilder`, etc.) derives
 from `GitCommandBuilder<TResult>`, which owns argument assembly, execution, and failure translation.
 A builder is single-use and not thread-safe; the underlying `IGitProcessRunner` is a shared,
 thread-safe singleton.

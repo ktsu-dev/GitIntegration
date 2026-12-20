@@ -186,6 +186,10 @@ internal sealed class GitInitBuilder(IGitProcessRunner runner, AbsoluteDirectory
 			Runner, _targetPath, "rev-parse", "--is-bare-repository", "--git-dir", "--show-cdup")
 			.TryExecuteAsync(cancellationToken).ConfigureAwait(false);
 
+		// git init itself would reinitialise the refused repository and exit 0, so without this the
+		// result would claim a new repository where one already stood (#323).
+		GitProbes.ThrowIfBareRepositoryRefused(probe, _targetPath);
+
 		bool found = probe.Success && probe.Value is not null;
 		_alreadyExisted = found && IsRepositoryRoot(probe.Value!);
 		_targetIsWorkTreeRoot = found && IsWorkTreeRoot(probe.Value!);
