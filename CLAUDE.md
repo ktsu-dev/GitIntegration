@@ -82,7 +82,13 @@ Octokit, and Azure DevOps, over a raw `HttpClient`). The solution uses:
   git as a flag, `IsSinglePathSegmentAttribute`, which stops a value being reinterpreted by a URL
   or a filesystem as more than one segment, and `IsGitBranchNameAttribute`, which rejects the branch
   names `git check-ref-format --branch` forbids. The branch-name rule must never be stricter than
-  git's, because the parsers build `GitBranchName` from git's own output.
+  git's, because the parsers build `GitBranchName` from git's own output. For the same reason
+  `NotAnOptionAttribute` sits on `GitRefName` and `GitRepositoryRemotePath` but not on
+  `GitBranchName`, `GitTagName` or `GitRemoteName`: git lists dash-leading branches, tags and
+  remotes that arrive through `update-ref`, a push or a hosting API (#327). `--end-of-options` is
+  what keeps those names operands, so a verb that takes one must pass it through `AppendOperands`
+  or as an option's value. `worktree add -b` is the exception: git runs `git branch <name>` itself
+  with no marker, so `GitWorktreeAddBuilder` refuses a dash-leading new branch name.
 - `GitIntegration/GitProvider.cs` — the abstract hosting base: credential resolution
   (`TryGetCredential`, `ResolveCredential`), the internal `HttpMessageHandler? Handler` transport
   seam, and `CreatePullRequest(GitRepositoryName)`.
