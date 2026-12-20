@@ -16,6 +16,20 @@ public class GitPullBuilderTests
 		"Automatic merge failed; fix conflicts and then commit the result.\n";
 
 	[TestMethod]
+	[DataRow("-foo")]
+	[DataRow("--upload-pack=touch pwned")]
+	public void RefusesADashLeadingRemote(string name)
+	{
+		// git pull runs "git fetch --update-head-ok <remote>" itself with no --end-of-options, so a remote of
+		// --upload-pack=... would run a command. GitRemoteName allows the dash because git reports
+		// such names (ktsu-dev/GitIntegration#327), so the builder refuses it.
+		RecordingGitProcessRunner runner = new();
+		GitPullBuilder builder = new(runner, TestPaths.Root);
+
+		Assert.ThrowsExactly<ArgumentException>(() => builder.FromRemote(name.As<GitRemoteName>()));
+	}
+
+	[TestMethod]
 	public void BuildsTheDefaultPullVector()
 	{
 		RecordingGitProcessRunner runner = new();

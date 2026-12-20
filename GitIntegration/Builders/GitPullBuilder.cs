@@ -137,7 +137,9 @@ internal sealed class GitPullBuilder(IGitProcessRunner runner, AbsoluteDirectory
 	/// <inheritdoc />
 	public IGitPullBuilder FromRemote(GitRemoteName name)
 	{
-		_remote = Ensure.NotNull(name);
+		Ensure.NotNull(name);
+		_ = OptionGuard.NotAnOption(name.WeakString, "A pulled remote", nameof(name));
+		_remote = name;
 		return this;
 	}
 

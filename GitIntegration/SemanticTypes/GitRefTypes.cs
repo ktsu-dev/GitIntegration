@@ -8,30 +8,47 @@ using ktsu.Semantics.Strings;
 /// A strongly-typed git branch name, such as <c>main</c> or <c>feature/git-v2</c>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Names git forbids, such as <c>a..b</c>, <c>x y</c> or <c>foo.lock</c>, are rejected at
 /// construction. See <see cref="IsGitBranchNameAttribute"/>.
+/// </para>
+/// <para>
+/// A leading dash is allowed. See <see cref="GitTagName"/> for why.
+/// </para>
 /// </remarks>
 [HasNonWhitespaceContent]
-[NotAnOption]
 [IsGitBranchName]
 public sealed record GitBranchName : SemanticString<GitBranchName> { }
 
 /// <summary>
 /// A strongly-typed git remote name, such as <c>origin</c>.
 /// </summary>
+/// <remarks>
+/// A leading dash is allowed (<c>git remote add -- -foo url</c> succeeds). See
+/// <see cref="GitTagName"/> for why.
+/// </remarks>
 [HasNonWhitespaceContent]
-[NotAnOption]
 public sealed record GitRemoteName : SemanticString<GitRemoteName> { }
 
 /// <summary>
 /// A strongly-typed git tag name, such as <c>v1.2.3</c>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The short name, without the <c>refs/tags/</c> prefix, matching how <see cref="GitBranchName"/>
 /// carries a branch's short name.
+/// </para>
+/// <para>
+/// Branch, remote and tag names carry no <see cref="NotAnOptionAttribute"/>. git accepts a
+/// dash-leading name that arrives through <c>update-ref</c>, a push or a hosting API, and the
+/// listing parsers build these types from git's own output, so rejecting one made <c>Tags()</c>,
+/// <c>Branches()</c> and <c>Remotes()</c> throw for the whole repository (ktsu-dev/GitIntegration#327).
+/// Every verb that takes one passes it after <c>--end-of-options</c>, or as the value of an option
+/// such as <c>--branch</c>, so it cannot be read as a flag. <see cref="GitRefName"/> keeps the
+/// check, because <c>checkout</c> cannot use <c>--end-of-options</c> on git 2.43 and earlier.
+/// </para>
 /// </remarks>
 [HasNonWhitespaceContent]
-[NotAnOption]
 public sealed record GitTagName : SemanticString<GitTagName> { }
 
 /// <summary>

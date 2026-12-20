@@ -115,10 +115,11 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 		Ensure.NotNull(arguments);
 		Ensure.NotNull(operands);
 
-		// Everything after --end-of-options is an operand, whatever it starts with. This is the
-		// second layer behind NotAnOptionAttribute: the attribute stops a dash-leading value being
-		// constructed at all, and this stops any that reaches the vector another way from being
-		// parsed as a flag.
+		// Everything after --end-of-options is an operand, whatever it starts with. For refs and
+		// remote paths this is the second layer behind NotAnOptionAttribute, which stops a
+		// dash-leading value being constructed at all. Branch, tag and remote names carry no such
+		// attribute, because git reports dash-leading ones (ktsu-dev/GitIntegration#327), so for
+		// them this marker is the guard.
 		arguments.Add("--end-of-options");
 
 		foreach (string operand in operands)

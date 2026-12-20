@@ -57,6 +57,8 @@ internal sealed class GitRemoteAddBuilder(
 
 		// Both operands are caller-supplied, and the URL especially so: a remote path beginning
 		// with a dash is the option-injection case NotAnOptionAttribute and this marker both guard.
+		// A remote name may begin with a dash (git remote add -- -foo url succeeds), and the marker
+		// alone keeps it an operand.
 		AppendOperands(arguments, _name.WeakString, _url.WeakString);
 	}
 

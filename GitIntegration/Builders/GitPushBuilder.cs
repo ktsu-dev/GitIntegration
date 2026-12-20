@@ -128,7 +128,9 @@ internal sealed class GitPushBuilder(IGitProcessRunner runner, AbsoluteDirectory
 	/// <inheritdoc />
 	public IGitPushBuilder ToRemote(GitRemoteName name)
 	{
-		_remote = Ensure.NotNull(name);
+		Ensure.NotNull(name);
+		_ = OptionGuard.NotAnOption(name.WeakString, "A pushed-to remote", nameof(name));
+		_remote = name;
 		return this;
 	}
 
