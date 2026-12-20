@@ -646,6 +646,94 @@ public class GitRoundTripTests
 	}
 
 	[TestMethod]
+	public async Task UnstageOfAPathGitDoesNotKnowThrowsAsync()
+	{
+		// #335: reset exits 0 for an unmatched pathspec, so a differently cased name used to report
+		// success while the file stayed staged.
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository temporary = new();
+		GitRepository repository = await InitializeAsync(temporary, cancellationToken).ConfigureAwait(false);
+
+		temporary.WriteFile("base.txt", "base\n");
+		_ = await repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await repository.Commit("c1".As<GitCommitMessage>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		temporary.WriteFile("README.md", "x\n");
+		_ = await repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		GitCommandException exception = await Assert.ThrowsExactlyAsync<GitCommandException>(
+			async () => await repository.Unstage("nope.txt".As<RelativeFilePath>()).ExecuteAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+		StringAssert.Contains(exception.Message, "nope.txt");
+
+		GitResult<GitCompleted> result = await repository.Unstage("nope.txt".As<RelativeFilePath>())
+			.TryExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.IsFalse(result.Success);
+
+		GitStatus status = await repository.Status().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.AreEqual(GitFileState.Added, status.Entries.Single().IndexState, "README.md should still be staged.");
+	}
+
+	[TestMethod]
+	public async Task UnstageOfAPathGitDoesNotKnowOnAnUnbornBranchThrowsAsync()
+	{
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository temporary = new();
+		GitRepository repository = await InitializeAsync(temporary, cancellationToken).ConfigureAwait(false);
+
+		temporary.WriteFile("f.txt", "x\n");
+		_ = await repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		_ = await Assert.ThrowsExactlyAsync<GitCommandException>(
+			async () => await repository.Unstage("g.txt".As<RelativeFilePath>()).ExecuteAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+	}
+
+	[TestMethod]
+	public async Task UnstageOfATrackedPathWithNoStagedChangeSucceedsAsync()
+	{
+		// Matches restore --staged, which exits 0 for a known, unchanged path.
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository temporary = new();
+		GitRepository repository = await InitializeAsync(temporary, cancellationToken).ConfigureAwait(false);
+
+		temporary.WriteFile("f.txt", "one\n");
+		_ = await repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await repository.Commit("c1".As<GitCommitMessage>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		_ = await repository.Unstage("f.txt".As<RelativeFilePath>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		GitStatus status = await repository.Status().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.IsEmpty(status.Entries);
+	}
+
+	[TestMethod]
+	public async Task UnstageOfAStagedRemovalRestoresTheIndexEntryAsync()
+	{
+		// rm --cached leaves the path in HEAD only, so the index alone doesn't know it.
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository temporary = new();
+		GitRepository repository = await InitializeAsync(temporary, cancellationToken).ConfigureAwait(false);
+
+		temporary.WriteFile("f.txt", "one\n");
+		_ = await repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await repository.Commit("c1".As<GitCommitMessage>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await new GitTextBuilder(repository.ProcessRunner!, repository.LocalPath, "rm", "-q", "--cached", "--", "f.txt")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		_ = await repository.Unstage("f.txt".As<RelativeFilePath>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		GitStatus status = await repository.Status().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.IsEmpty(status.Entries);
+	}
+
+	[TestMethod]
 	public async Task StatusReportsUntrackedWorkEvenWhereTheHostHidesItAsync()
 	{
 		// status.showUntrackedFiles is a host setting — a CI image or a developer's ~/.gitconfig can set

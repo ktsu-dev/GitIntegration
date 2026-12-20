@@ -2,6 +2,7 @@
 
 namespace ktsu.GitIntegration.Test;
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -88,6 +89,22 @@ public sealed class GitWorktreeBuilderTests
 		CollectionAssert.AreEqual(
 			Expect("worktree", "add", "--end-of-options", TestPaths.Worktree.WeakString, "feature"),
 			builder.BuildArguments().ToArray());
+	}
+
+	[TestMethod]
+	[DataRow("-D")]
+	[DataRow("--edit-description")]
+	public void RefusesADashLeadingNewBranchName(string name)
+	{
+		// worktree add runs "git branch <name> <commit-ish>" itself with no marker, so "-D" would
+		// delete the branch named by the commit-ish. GitBranchName allows the dash because git
+		// reports such names (ktsu-dev/GitIntegration#327), so the builder refuses it.
+		RecordingGitProcessRunner runner = new();
+		GitWorktreeAddBuilder builder = new(runner, TestPaths.Root, TestPaths.Worktree);
+		GitBranchName branch = name.As<GitBranchName>();
+
+		Assert.ThrowsExactly<ArgumentException>(() => builder.CreatingBranch(branch));
+		Assert.ThrowsExactly<ArgumentException>(() => builder.CreatingOrResettingBranch(branch));
 	}
 
 	[TestMethod]

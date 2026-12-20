@@ -82,13 +82,24 @@ public class SemanticTypeTests
 	}
 
 	[TestMethod]
+	[DataRow("-wip")]
 	[DataRow("-f")]
 	[DataRow("--upload-pack=calc.exe")]
-	[DataRow("-")]
-	public void GitBranchNameRejectsLeadingDash(string value)
+	public void GitBranchNameAcceptsLeadingDash(string value)
 	{
-		Assert.IsFalse(GitBranchName.TryCreate(value, out GitBranchName? result));
-		Assert.IsNull(result);
+		// git lists refs/heads/-wip once update-ref or a push creates it, and the parsers build
+		// GitBranchName from that output. --end-of-options keeps it an operand in every verb
+		// (ktsu-dev/GitIntegration#327).
+		Assert.AreEqual(value, GitBranchName.Create(value).WeakString);
+	}
+
+	[TestMethod]
+	[DataRow("-rc1")]
+	[DataRow("--upload-pack=calc.exe")]
+	public void GitTagNameAcceptsLeadingDash(string value)
+	{
+		// A remote that carries refs/tags/-rc1 hands it to every clone (ktsu-dev/GitIntegration#327).
+		Assert.AreEqual(value, GitTagName.Create(value).WeakString);
 	}
 
 	[TestMethod]
@@ -146,12 +157,13 @@ public class SemanticTypeTests
 	}
 
 	[TestMethod]
-	[DataRow("-f")]
+	[DataRow("-foo")]
 	[DataRow("--upload-pack=calc.exe")]
-	public void GitRemoteNameRejectsLeadingDash(string value)
+	public void GitRemoteNameAcceptsLeadingDash(string value)
 	{
-		Assert.IsFalse(GitRemoteName.TryCreate(value, out GitRemoteName? result));
-		Assert.IsNull(result);
+		// git remote add -- -foo url succeeds, and Remotes() parses what git lists
+		// (ktsu-dev/GitIntegration#327).
+		Assert.AreEqual(value, GitRemoteName.Create(value).WeakString);
 	}
 
 	[TestMethod]

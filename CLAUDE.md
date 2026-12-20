@@ -82,7 +82,17 @@ Octokit, and Azure DevOps, over a raw `HttpClient`). The solution uses:
   git as a flag, `IsSinglePathSegmentAttribute`, which stops a value being reinterpreted by a URL
   or a filesystem as more than one segment, and `IsGitBranchNameAttribute`, which rejects the branch
   names `git check-ref-format --branch` forbids. The branch-name rule must never be stricter than
-  git's, because the parsers build `GitBranchName` from git's own output.
+  git's, because the parsers build `GitBranchName` from git's own output. For the same reason
+  `NotAnOptionAttribute` sits on `GitRefName` and `GitRepositoryRemotePath` but not on
+  `GitBranchName`, `GitTagName` or `GitRemoteName`: git lists dash-leading branches, tags and
+  remotes that arrive through `update-ref`, a push or a hosting API (#327). `--end-of-options` is
+  what keeps those names operands, so a verb that takes one must pass it through `AppendOperands`
+  or as an option's value. The exceptions are verbs where git runs another git command itself and
+  passes the name on with no marker: `worktree add -b` (`git branch <name>`), `pull`
+  (`git fetch --update-head-ok <remote>`, where a remote of `--upload-pack=...` runs a command) and
+  `push --recurse-submodules` (`git push <remote>` in each submodule). `GitWorktreeAddBuilder`,
+  `GitPullBuilder.FromRemote` and `GitPushBuilder.ToRemote` refuse a dash-leading name through
+  `OptionGuard`; a new verb that hands a name on like this must do the same.
 - `GitIntegration/GitProvider.cs` — the abstract hosting base: credential resolution
   (`TryGetCredential`, `ResolveCredential`), the internal `HttpMessageHandler? Handler` transport
   seam, and `CreatePullRequest(GitRepositoryName)`.
@@ -92,7 +102,8 @@ Octokit, and Azure DevOps, over a raw `HttpClient`). The solution uses:
   `HttpClient`), `AzureDevOpsJson.cs` (its `JsonSerializerContext` and wire-format DTOs),
   `GitPullRequestCreateBuilder` (the one shared builder implementation both providers use),
   `GitHubDeviceFlow.cs` (`GitHubDeviceFlow` and `GitHubDeviceCode`, interactive sign-in through
-  GitHub's OAuth device flow), and `GitHostingExceptions.cs` (the `GitHostingException` hierarchy).
+  GitHub's OAuth device flow), `GitHostingExceptions.cs` (the `GitHostingException` hierarchy), and
+  `HostingTransport.cs` (translates transport failures into that hierarchy).
 - `GitIntegration/Models/GitPullRequest.cs` — `GitPullRequest` and `GitPullRequestState`.
 - `GitIntegration/ServiceCollectionExtensions.cs` — `AddGitIntegration()` DI registration. Registers
   only the local layer — see the Hosting layer section below for why the hosting layer is not
@@ -198,7 +209,11 @@ performs the upward directory walk itself — this is why `GitClient` needs no f
 of its own. A bare repository has no working tree for it to print, so when git answers "this
 operation must be run in a work tree" discovery falls back to `rev-parse --is-bare-repository
 --absolute-git-dir`, and `IsClonedAsync`'s probe likewise accepts a bare repository's root (#263). A
-non-bare repository's `.git` directory is neither. Every verb builder (`GitStatusBuilder`, `GitLogBuilder`, `GitDiffBuilder`, etc.) derives
+non-bare repository's `.git` directory is neither. Under `safe.bareRepository=explicit` git refuses a
+bare repository reached through `-C` with the same exit code as "no repository", so discovery,
+`IsClonedAsync` and the `Init` probe all go through `GitProbes.ThrowIfBareRepositoryRefused` and throw
+git's message rather than answer "not there" (#323). The verbs themselves still use `-C`, so a bare
+repository stays unusable on such a host until they can address it with `--git-dir`. Every verb builder (`GitStatusBuilder`, `GitLogBuilder`, `GitDiffBuilder`, etc.) derives
 from `GitCommandBuilder<TResult>`, which owns argument assembly, execution, and failure translation.
 A builder is single-use and not thread-safe; the underlying `IGitProcessRunner` is a shared,
 thread-safe singleton.
@@ -245,7 +260,9 @@ Non-obvious, load-bearing design points:
    lost. `TryExecuteAsync` returns that same result as a value and leaves the caller to check
    `GitPushResult.HasRejections` — git ran and said exactly what happened, which is what "try"
    should surface rather than forcing a caller to catch an exception for an outcome git already
-   described in full.
+   described in full. Only a record that *is* a rejection counts: with several `pushurl`s, git can
+   print the updates for the URL it reached and then exit 128 on the next, and that partial push is
+   an ordinary failure from both entry points, with git's stderr kept (#162).
 
    `Fetch` follows the same split for a refused reference, such as a tag the remote moved: git
    exits 1, updates everything else, and reports the refusal only as a `!` porcelain record on
@@ -290,7 +307,9 @@ Non-obvious, load-bearing design points:
    apply" on stderr, since `pull.rebase` can pick a rebase the caller never asked for —
    `CreateException` is overridden to look for `CONFLICT` on standard *output*, the same trap
    `commit` sets with "nothing to commit" on stderr-vs-stdout, and `LC_ALL=C` is what makes matching
-   the literal word dependable.
+   the literal word dependable. Every pull passes `-c rebase.backend=merge` ahead of the verb,
+   because a host's `rebase.backend=apply` stops without "could not apply" and would be reported as
+   a merge (#326).
 
 9. **`checkout` is the one verb that does not use `--end-of-options`, and that is a git bug rather
    than a choice here.** git ≤ 2.43 strips the marker only when `PARSE_OPT_KEEP_DASHDASH` is unset
@@ -396,6 +415,10 @@ Non-obvious, load-bearing design points:
     `Checkout()` pins `--no-recurse-submodules` unless `RecursingSubmodules()` was called: checkout
     honours a host's `submodule.recurse=true`, which would otherwise make `Force()` discard uncommitted
     work inside a submodule the caller never asked to touch (#285).
+    `Status()` also passes `-c status.renames=true` ahead of `status`: a host's `status.renames` (or
+    `diff.renames`) of `false` split a staged move into a delete plus an add with no `OriginalPath`,
+    and `copies` reported an added file as `Copied`. `--find-renames` is not enough, because status
+    still honours `copies` with it (#156).
 
 15. **`Log()` passes `--no-show-signature`.** With `log.showSignature=true`, which is common among
     people who sign commits, git prints each signed commit's verification to standard output ahead
@@ -601,6 +624,15 @@ documented failure surface is the `GitHostingException` hierarchy must not leak
 `System.Text.Json.JsonException`. Failure bodies already had this covered by `ExtractMessage`, which
 treats an unparsable body as the message itself. Octokit wraps its own deserialization failures in
 `ApiException`, so GitHub needs no equivalent.
+
+**A request that never got an answer is a `GitHostingRequestException` too.** `HttpClient` reports
+a DNS, TLS, proxy or connection failure as `HttpRequestException`, and its own timeout as a
+`TaskCanceledException` while the caller's token is untouched, and Octokit wraps neither in
+`ApiException`. Every `SendAsync` in `AzureDevOpsProvider` and `GitHubDeviceFlow` goes through
+`HostingTransport.SendAsync`, and `GitHubProvider`'s three Octokit calls catch
+`HostingTransport.IsTransportFailure`, so both become a `GitHostingRequestException` with the
+transport exception as `InnerException`. Cancellation through the caller's own token still surfaces
+as `OperationCanceledException` (#155). `Hosting/HostingTransportFailureTests.cs` covers each call.
 
 **This layer has no integration tier.** Every other tier in this repository that talks to a real
 external system (git itself) has one; the hosting layer does not, because hitting real GitHub and

@@ -130,7 +130,7 @@ internal sealed class GitWorktreeAddBuilder(
 		Ensure.NotNull(branch);
 
 		_mode = AddMode.CreateBranch;
-		_branch = branch.WeakString;
+		_branch = OptionGuard.NotAnOption(branch.WeakString, "A new worktree branch", nameof(branch));
 		return this;
 	}
 
@@ -140,7 +140,7 @@ internal sealed class GitWorktreeAddBuilder(
 		Ensure.NotNull(branch);
 
 		_mode = AddMode.CreateOrResetBranch;
-		_branch = branch.WeakString;
+		_branch = OptionGuard.NotAnOption(branch.WeakString, "A new worktree branch", nameof(branch));
 		return this;
 	}
 

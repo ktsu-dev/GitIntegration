@@ -119,6 +119,16 @@ internal sealed class GitStatusBuilder(IGitProcessRunner runner, AbsoluteDirecto
 				"git refuses to list ignored files while untracked files are switched off.");
 		}
 
+		// status.renames (falling back to diff.renames) decides whether a staged move is one Renamed
+		// entry carrying OriginalPath, a Deleted plus an Added, or, under "copies", whether an added
+		// file is reported as Copied from another. That is a host setting, so the same working copy
+		// reported differently on different machines (ktsu-dev/GitIntegration#156). --find-renames
+		// does not help: status still honours "copies" with it. A -c on the vector beats every config
+		// file and has to precede the subcommand; "true" is git's own default, so a host that has not
+		// set either variable sees no change.
+		arguments.Add("-c");
+		arguments.Add("status.renames=true");
+
 		arguments.Add("status");
 
 		// Porcelain v2 is the documented, version-stable machine format; --branch adds the header
