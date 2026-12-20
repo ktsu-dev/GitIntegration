@@ -342,10 +342,16 @@ public class RunCommandGitProcessRunnerTests
 	[DataRow("GIT_NAMESPACE")]
 	[DataRow("GIT_PREFIX")]
 	[DataRow("GIT_DIFF_OPTS")]
+	[DataRow("GIT_LITERAL_PATHSPECS")]
+	[DataRow("GIT_GLOB_PATHSPECS")]
+	[DataRow("GIT_NOGLOB_PATHSPECS")]
+	[DataRow("GIT_ICASE_PATHSPECS")]
+	[DataRow("GIT_QUARANTINE_PATH")]
 	public void EnvironmentOverlayRemovesVariablesThatOverrideTheArguments(string name)
 	{
 		// A null value makes ktsu.RunCommand remove the variable from the child's environment, so a
-		// value inherited from a git hook cannot beat -C or -U (ktsu-dev/GitIntegration#139).
+		// value inherited from a git hook cannot beat -C or -U (ktsu-dev/GitIntegration#139), clash
+		// with --literal-pathspecs or forbid ref updates (ktsu-dev/GitIntegration#237).
 		Assert.IsTrue(RunCommandGitProcessRunner.EnvironmentOverlay.TryGetValue(name, out string? value));
 		Assert.IsNull(value);
 	}
