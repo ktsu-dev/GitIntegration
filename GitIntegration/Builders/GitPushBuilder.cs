@@ -297,12 +297,14 @@ internal sealed class GitPushBuilder(IGitProcessRunner runner, AbsoluteDirectory
 			return ParseResult(result);
 		}
 
-		// A non-zero exit means one of two very different things. If porcelain records came back,
-		// git got far enough to talk about references and refused some of them, and the caller
-		// wants that detail. If none came back, git never reached the remote at all.
+		// A non-zero exit means one of two very different things. If a porcelain record is a
+		// rejection, git got far enough to talk about references and refused some of them, and the
+		// caller wants that detail. Otherwise the push failed for another reason: git never reached
+		// the remote, or, with several pushurls, reached one and printed its updates before failing
+		// to reach the next, so records that are all successes still describe a failed push.
 		GitPushResult parsed = ParseResult(result);
 
-		throw parsed.Updates.Count > 0
+		throw parsed.HasRejections
 			? new GitPushRejectedException(
 				$"git refused at least one reference: {result.StandardOutput.Trim()}",
 				result.ExitCode,
@@ -326,8 +328,10 @@ internal sealed class GitPushBuilder(IGitProcessRunner runner, AbsoluteDirectory
 
 		// Deliberately a success carrying rejections rather than an error: git ran and reported
 		// precisely what happened to every reference, so there is a value to return. Callers
-		// distinguish the two with GitPushResult.HasRejections.
-		return parsed.Updates.Count > 0
+		// distinguish the two with GitPushResult.HasRejections. Records without a rejection are
+		// not that case: with several pushurls, git prints the updates for the one it reached and
+		// then fails on the next, and returning those updates as a value would hide that failure.
+		return parsed.HasRejections
 			? GitResult<GitPushResult>.FromValue(parsed)
 			: GitResult<GitPushResult>.FromError(new GitCommandError
 			{

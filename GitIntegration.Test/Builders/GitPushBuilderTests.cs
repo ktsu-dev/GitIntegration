@@ -20,6 +20,9 @@ public class GitPushBuilderTests
 		"*\trefs/heads/main:refs/heads/main\t[new branch]\n" +
 		"Done\n";
 
+	private const string PartialPushStandardError =
+		"fatal: '/nonexistent/repo' does not appear to be a git repository\n";
+
 	[TestMethod]
 	public void BuildsTheDefaultPushVector()
 	{
@@ -248,6 +251,46 @@ public class GitPushBuilderTests
 
 		Assert.IsFalse(result.Success);
 		Assert.AreEqual(128, result.Error?.ExitCode);
+	}
+
+	[TestMethod]
+	public async Task ExecuteThrowsACommandExceptionWhenOnePushUrlFailsAndNoReferenceWasRejectedAsync()
+	{
+		// A remote with two pushurls: git pushes to the first and prints its records, then fails to
+		// reach the second and exits 128. Nothing was refused, so this is a failure, not a rejection.
+		RecordingGitProcessRunner runner = new()
+		{
+			ExitCode = 128,
+			StandardOutput = AcceptedOutput,
+			StandardError = PartialPushStandardError,
+		};
+		GitPushBuilder builder = new(runner, TestPaths.Root);
+
+		GitCommandException exception = await Assert.ThrowsExactlyAsync<GitCommandException>(
+			async () => await builder.ExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false))
+			.ConfigureAwait(false);
+
+		Assert.AreEqual(128, exception.ExitCode);
+		Assert.AreEqual(PartialPushStandardError, exception.StandardError);
+	}
+
+	[TestMethod]
+	public async Task TryExecuteReportsAnErrorWhenOnePushUrlFailsAndNoReferenceWasRejectedAsync()
+	{
+		RecordingGitProcessRunner runner = new()
+		{
+			ExitCode = 128,
+			StandardOutput = AcceptedOutput,
+			StandardError = PartialPushStandardError,
+		};
+		GitPushBuilder builder = new(runner, TestPaths.Root);
+
+		GitResult<GitPushResult> result =
+			await builder.TryExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+
+		Assert.IsFalse(result.Success);
+		Assert.AreEqual(128, result.Error?.ExitCode);
+		Assert.AreEqual(PartialPushStandardError, result.Error?.StandardError);
 	}
 
 	[TestMethod]
