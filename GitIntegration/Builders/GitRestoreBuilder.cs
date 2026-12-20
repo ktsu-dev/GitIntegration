@@ -3,6 +3,8 @@
 namespace ktsu.GitIntegration;
 
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 using ktsu.Semantics.Paths;
 
@@ -28,6 +30,14 @@ public interface IGitRestoreBuilder : IGitCommandBuilder<GitCompleted>
 /// <c>git reset -- &lt;path&gt;</c> copies the path's entry from <c>HEAD</c> into the index, and
 /// on an unborn branch it removes the entry, leaving the file untracked. It behaves that way on
 /// every supported git, so there is no version to probe for.
+/// <para>
+/// <c>reset</c> exits 0 without a word for a path that matches nothing, where <c>restore --staged</c>
+/// reports <c>did not match any file(s) known to git</c>. So the path is looked up first, in the
+/// index with <c>ls-files --error-unmatch</c> and then in <c>HEAD</c> with <c>ls-tree</c>, and a
+/// path neither knows fails with <c>ls-files</c>'s diagnostic rather than reporting success while
+/// the file it was meant to name stays staged (#335). A known path with no staged change still
+/// succeeds as a no-op, as it does under <c>restore --staged</c>.
+/// </para>
 /// </remarks>
 /// <param name="runner">Runs the assembled command.</param>
 /// <param name="repositoryPath">The repository to scope the command to.</param>
@@ -62,6 +72,90 @@ internal sealed class GitRestoreBuilder(IGitProcessRunner runner, AbsoluteDirect
 	}
 
 	/// <inheritdoc />
+	public override async Task<GitCompleted> ExecuteAsync(CancellationToken cancellationToken = default)
+	{
+		GitProcessResult? unknown = await FindUnknownPathAsync(cancellationToken).ConfigureAwait(false);
+
+		if (unknown is not null)
+		{
+			throw CreateException(unknown);
+		}
+
+		return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	public override async Task<GitResult<GitCompleted>> TryExecuteAsync(CancellationToken cancellationToken = default)
+	{
+		GitProcessResult? unknown = await FindUnknownPathAsync(cancellationToken).ConfigureAwait(false);
+
+		return unknown is null
+			? await base.TryExecuteAsync(cancellationToken).ConfigureAwait(false)
+			: GitResult<GitCompleted>.FromError(new GitCommandError
+			{
+				ExitCode = unknown.ExitCode,
+				Arguments = unknown.Arguments,
+				StandardError = GetDiagnostic(unknown),
+			});
+	}
+
+	/// <summary>
+	/// Looks the path up in the index and then in <c>HEAD</c>.
+	/// </summary>
+	/// <remarks>
+	/// The index alone is not enough: a committed file removed with <c>rm --cached</c> is only in
+	/// <c>HEAD</c>, and <c>reset</c> puts it back. On an unborn branch <c>ls-tree HEAD</c> fails, which
+	/// is the right answer there, since the index is then all git knows.
+	/// </remarks>
+	/// <param name="cancellationToken">Cancels the lookups.</param>
+	/// <returns>
+	/// The failed index lookup when neither knows the path, or <see langword="null"/> when one does.
+	/// A failure to run git in the repository at all also comes back here, for
+	/// <see cref="GitCommandBuilder{TResult}.CreateException"/> to classify.
+	/// </returns>
+	private async Task<GitProcessResult?> FindUnknownPathAsync(CancellationToken cancellationToken)
+	{
+		GitProcessResult inIndex = await RunProbeAsync(["ls-files", "--error-unmatch"], cancellationToken).ConfigureAwait(false);
+
+		if (inIndex.Success)
+		{
+			return null;
+		}
+
+		GitProcessResult inHead = await RunProbeAsync(["ls-tree", "--name-only", "HEAD"], cancellationToken).ConfigureAwait(false);
+
+		return inHead.Success && !string.IsNullOrEmpty(inHead.StandardOutput) ? null : inIndex;
+	}
+
+	private Task<GitProcessResult> RunProbeAsync(string[] verb, CancellationToken cancellationToken) =>
+		Runner.RunAsync(
+			new GitProcessRequest { Arguments = new PathProbe(Runner, RepositoryPath, verb, _path).BuildArguments() },
+			cancellationToken);
+
+	/// <inheritdoc />
 	protected override GitCompleted ParseResult(GitProcessResult result) =>
 		new() { Arguments = Ensure.NotNull(result).Arguments };
+
+	/// <summary>
+	/// Assembles a lookup of the path with the same scoping and literal pathspecs as the reset.
+	/// </summary>
+	private sealed class PathProbe(IGitProcessRunner runner, AbsoluteDirectoryPath? repositoryPath, string[] verb, RelativeFilePath path)
+		: GitCommandBuilder<GitCompleted>(runner, repositoryPath)
+	{
+		protected override bool PassesPathsLiterally => true;
+
+		protected override void AppendVerbArguments(ICollection<string> arguments)
+		{
+			foreach (string argument in verb)
+			{
+				arguments.Add(argument);
+			}
+
+			arguments.Add("--");
+			arguments.Add(path.WeakString);
+		}
+
+		protected override GitCompleted ParseResult(GitProcessResult result) =>
+			new() { Arguments = Ensure.NotNull(result).Arguments };
+	}
 }
