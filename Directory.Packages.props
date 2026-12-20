@@ -8,8 +8,8 @@
     <PackageVersion Include="ktsu.Essentials" Version="2.10.7" />
     <PackageVersion Include="ktsu.Essentials.FileSystemProviders.Native" Version="2.10.7" />
     <PackageVersion Include="ktsu.RunCommand" Version="1.9.5" />
-    <PackageVersion Include="ktsu.Semantics.Paths" Version="5.11.2" />
-    <PackageVersion Include="ktsu.Semantics.Strings" Version="5.11.2" />
+    <PackageVersion Include="ktsu.Semantics.Paths" Version="6.0.4" />
+    <PackageVersion Include="ktsu.Semantics.Strings" Version="6.0.4" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.2" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.2" />
     <PackageVersion Include="Octokit" Version="14.0.0" />
