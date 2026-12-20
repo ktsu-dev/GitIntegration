@@ -92,7 +92,8 @@ Octokit, and Azure DevOps, over a raw `HttpClient`). The solution uses:
   `HttpClient`), `AzureDevOpsJson.cs` (its `JsonSerializerContext` and wire-format DTOs),
   `GitPullRequestCreateBuilder` (the one shared builder implementation both providers use),
   `GitHubDeviceFlow.cs` (`GitHubDeviceFlow` and `GitHubDeviceCode`, interactive sign-in through
-  GitHub's OAuth device flow), and `GitHostingExceptions.cs` (the `GitHostingException` hierarchy).
+  GitHub's OAuth device flow), `GitHostingExceptions.cs` (the `GitHostingException` hierarchy), and
+  `HostingTransport.cs` (translates transport failures into that hierarchy).
 - `GitIntegration/Models/GitPullRequest.cs` — `GitPullRequest` and `GitPullRequestState`.
 - `GitIntegration/ServiceCollectionExtensions.cs` — `AddGitIntegration()` DI registration. Registers
   only the local layer — see the Hosting layer section below for why the hosting layer is not
@@ -605,6 +606,15 @@ documented failure surface is the `GitHostingException` hierarchy must not leak
 `System.Text.Json.JsonException`. Failure bodies already had this covered by `ExtractMessage`, which
 treats an unparsable body as the message itself. Octokit wraps its own deserialization failures in
 `ApiException`, so GitHub needs no equivalent.
+
+**A request that never got an answer is a `GitHostingRequestException` too.** `HttpClient` reports
+a DNS, TLS, proxy or connection failure as `HttpRequestException`, and its own timeout as a
+`TaskCanceledException` while the caller's token is untouched, and Octokit wraps neither in
+`ApiException`. Every `SendAsync` in `AzureDevOpsProvider` and `GitHubDeviceFlow` goes through
+`HostingTransport.SendAsync`, and `GitHubProvider`'s three Octokit calls catch
+`HostingTransport.IsTransportFailure`, so both become a `GitHostingRequestException` with the
+transport exception as `InnerException`. Cancellation through the caller's own token still surfaces
+as `OperationCanceledException` (#155). `Hosting/HostingTransportFailureTests.cs` covers each call.
 
 **This layer has no integration tier.** Every other tier in this repository that talks to a real
 external system (git itself) has one; the hosting layer does not, because hitting real GitHub and
