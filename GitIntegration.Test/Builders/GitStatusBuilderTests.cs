@@ -24,6 +24,11 @@ public class GitStatusBuilderTests
 			"--no-pager",
 			"-c", "core.quotepath=false",
 			"-c", "color.ui=false",
+
+			// Rename detection pinned to git's default: left off, a host's status.renames or
+			// diff.renames would decide whether a staged move is a rename, a delete plus an add, or
+			// whether an added file is a copy.
+			"-c", "status.renames=true",
 			"status",
 			"--porcelain=v2",
 			"--branch",
