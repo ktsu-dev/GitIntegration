@@ -87,6 +87,14 @@ builds and parses its requests by hand instead.
 
 ## Installation
 
+### Requirements
+
+git **2.24 or later** on `PATH`. Every verb that takes a caller-supplied name or path passes it after
+`--end-of-options`, which git added in 2.24, so a name beginning with a dash is never read as an
+option. On an older git those verbs throw `GitVersionNotSupportedException`, whose message names the
+required and the installed version. `Fetch()` also reports which references it updated only from git
+2.41, and runs without that detail below it.
+
 ### Package Manager Console
 
 ```powershell
@@ -945,6 +953,7 @@ The shared contract every verb builder implements. A builder is single-use and n
 | `GitNothingToCommitException` | A `GitCommandException` specialization: `git commit` was run with nothing staged. The one `commit` failure that is an ordinary program state rather than a fault. |
 | `GitPushRejectedException` | A `GitCommandException` specialization: git refused at least one reference during `push`. Carries the parsed `Result` (`GitPushResult`) so the rejection detail is not lost. |
 | `GitPullConflictException` | A `GitCommandException` specialization: `pull` left conflicts in the working tree. `Kind` (`GitPullConflictKind.Merge` or `Rebase`) says whether the repository is mid-merge or mid-rebase. Use `Status()` to see which paths are unmerged. |
+| `GitVersionNotSupportedException` | A `GitCommandException` specialization: the command failed because the installed git is older than 2.24 (`MinimumVersion`) and rejected `--end-of-options`. Carries `DetectedVersion`. The version is probed only after such a failure, so a supported git runs no extra process. |
 | `GitHostingException` | Base type for every hosting-layer failure. Does **not** derive from `GitException` — it carries HTTP concepts, not process ones. Carries `ProviderName`, `StatusCode`, `ResponseBody`. |
 | `GitHostingAuthenticationException` | A `GitHostingException` specialization: the host rejected the request as unauthenticated, or the credential no longer grants access. |
 | `GitHostingNotFoundException` | A `GitHostingException` specialization: the requested resource does not exist, or is not visible to the caller's credentials. |

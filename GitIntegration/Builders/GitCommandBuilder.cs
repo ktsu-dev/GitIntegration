@@ -133,7 +133,7 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 		// dash-leading value being constructed at all. Branch, tag and remote names carry no such
 		// attribute, because git reports dash-leading ones (ktsu-dev/GitIntegration#327), so for
 		// them this marker is the guard.
-		arguments.Add("--end-of-options");
+		arguments.Add(EndOfOptions);
 
 		foreach (string operand in operands)
 		{
@@ -218,7 +218,7 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 
 		if (!result.Success)
 		{
-			throw CreateException(result);
+			throw await CreateExceptionAsync(result, cancellationToken).ConfigureAwait(false);
 		}
 
 		return ParseResult(result);
@@ -295,6 +295,77 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 		return IsRepositoryNotFound(diagnostic, RepositoryPath)
 			? new GitRepositoryNotFoundException(message, result.ExitCode, result.Arguments, diagnostic)
 			: new GitCommandException(message, result.ExitCode, result.Arguments, diagnostic);
+	}
+
+	private const string EndOfOptions = "--end-of-options";
+
+	/// <summary>
+	/// Classifies a failed invocation, first checking whether the installed git is too old for the
+	/// <c>--end-of-options</c> marker the command carried.
+	/// </summary>
+	/// <remarks>
+	/// git added the marker in 2.24, and an older git rejects it with <c>unknown option</c>. When the
+	/// vector carried the marker and git's diagnostic names it, this asks git for its version, and
+	/// returns <see cref="GitVersionNotSupportedException"/> naming both versions when the installed
+	/// one is older than <see cref="GitVersionNotSupportedException.MinimumVersion"/>. Every other
+	/// failure, and every failure where the version cannot be read or is supported, goes to
+	/// <see cref="CreateException"/> unchanged, so the common failure path stays one process
+	/// (ktsu-dev/GitIntegration#164).
+	/// </remarks>
+	/// <param name="result">The failed invocation outcome.</param>
+	/// <param name="cancellationToken">Cancels the version probe.</param>
+	/// <returns>The exception to throw.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="result"/> is <see langword="null"/>.</exception>
+	protected async Task<GitCommandException> CreateExceptionAsync(GitProcessResult result, CancellationToken cancellationToken)
+	{
+		Ensure.NotNull(result);
+
+		if (MayRejectEndOfOptions(result))
+		{
+			GitResult<GitVersion> version = await new GitVersionBuilder(Runner)
+				.TryExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+			if (version.Value is { } detected &&
+				!detected.AtLeast(GitVersionNotSupportedException.MinimumMajor, GitVersionNotSupportedException.MinimumMinor))
+			{
+				return new GitVersionNotSupportedException(
+					$"git {detected.Raw} is installed, but this library requires git {GitVersionNotSupportedException.MinimumVersion} or later: "
+						+ $"git exited with code {result.ExitCode}: {GetDiagnostic(result).Trim()}",
+					result.ExitCode,
+					result.Arguments,
+					GetDiagnostic(result),
+					detected);
+			}
+		}
+
+		return CreateException(result);
+	}
+
+	/// <summary>
+	/// Decides whether a failure could be an old git rejecting <c>--end-of-options</c>.
+	/// </summary>
+	/// <param name="result">The failed invocation outcome.</param>
+	/// <returns>
+	/// <see langword="true"/> when the vector carried the marker and git's diagnostic mentions it.
+	/// </returns>
+	private bool MayRejectEndOfOptions(GitProcessResult result)
+	{
+		bool carried = false;
+
+		foreach (string argument in result.Arguments)
+		{
+			if (string.Equals(argument, EndOfOptions, StringComparison.Ordinal))
+			{
+				carried = true;
+				break;
+			}
+		}
+
+		const string Mentioned = "end-of-options";
+
+		return carried &&
+			(result.StandardError.Contains(Mentioned, StringComparison.Ordinal) ||
+				GetDiagnostic(result).Contains(Mentioned, StringComparison.Ordinal));
 	}
 
 	private const string NotARepository = "not a git repository";

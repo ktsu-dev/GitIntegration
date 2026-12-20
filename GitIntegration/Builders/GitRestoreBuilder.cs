@@ -78,7 +78,7 @@ internal sealed class GitRestoreBuilder(IGitProcessRunner runner, AbsoluteDirect
 
 		if (unknown is not null)
 		{
-			throw CreateException(unknown);
+			throw await CreateExceptionAsync(unknown, cancellationToken).ConfigureAwait(false);
 		}
 
 		return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);

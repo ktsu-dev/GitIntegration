@@ -71,7 +71,12 @@ Octokit, and Azure DevOps, over a raw `HttpClient`). The solution uses:
 - `GitIntegration/Execution/` — `GitOptions`, `IGitProcessRunner`, `RunCommandGitProcessRunner`,
   `GitResult<T>`, and the exception hierarchy (`GitException` → `GitExecutableNotFoundException`,
   `GitTimeoutException`, `GitParseException`, `GitCommandException` → `GitRepositoryNotFoundException`,
-  `GitNothingToCommitException`, `GitFetchRejectedException`, `GitPushRejectedException`, `GitPullConflictException`).
+  `GitNothingToCommitException`, `GitFetchRejectedException`, `GitPushRejectedException`, `GitPullConflictException`,
+  `GitVersionNotSupportedException`). The last is how the minimum git version (2.24, for
+  `--end-of-options`) is enforced: `GitCommandBuilder.CreateExceptionAsync` probes `git --version`
+  only when a failed vector carried the marker and git's diagnostic names it, so a supported git never
+  runs an extra process (#164). A builder that overrides `ExecuteAsync` and throws a failure itself
+  must go through `CreateExceptionAsync`, not `CreateException`, or an old git reports `unknown option`.
 - `GitIntegration/Parsing/` — internal parsers turning raw git output into the `Models/` records,
   including `GitFetchParser` and `GitPushParser` for the two porcelain formats `fetch --porcelain`
   and `push --porcelain` emit, `GitTagParser`, and `GitSubmoduleParser`.
