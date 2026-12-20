@@ -25,6 +25,11 @@ public class GitStatusBuilderTests
 			"-c", "core.quotepath=false",
 			"-c", "color.ui=false",
 
+			// A background Status() must not take .git/index.lock to write back refreshed stat data,
+			// or the user's own git add or commit fails with "index.lock exists"
+			// (ktsu-dev/GitIntegration#197).
+			"--no-optional-locks",
+
 			// Rename detection pinned to git's default: left off, a host's status.renames or
 			// diff.renames would decide whether a staged move is a rename, a delete plus an add, or
 			// whether an added file is a copy.

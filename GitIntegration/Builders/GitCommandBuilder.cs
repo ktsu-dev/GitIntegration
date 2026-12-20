@@ -80,6 +80,19 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 	protected virtual bool PassesPathsLiterally => false;
 
 	/// <summary>
+	/// Gets a value indicating whether git should skip the optional locks it takes to write back
+	/// incidental updates, such as the stat data <c>git status</c> refreshes in the index.
+	/// </summary>
+	/// <remarks>
+	/// Turned on by read-only verbs that callers poll. Writing the refreshed index takes
+	/// <c>.git/index.lock</c>, and a user's own <c>git add</c> or <c>git commit</c> that overlaps it
+	/// fails with "index.lock exists" (ktsu-dev/GitIntegration#197). git's <c>git-status</c>
+	/// documentation recommends <c>--no-optional-locks</c> for background callers. The cost is that
+	/// the refreshed stat data is not saved, so a later status in a large tree re-checks those files.
+	/// </remarks>
+	protected virtual bool SkipsOptionalLocks => false;
+
+	/// <summary>
 	/// Appends <c>--progress</c> when a sink is attached, so git reports transfer progress even
 	/// though its standard error is redirected rather than a terminal.
 	/// </summary>
@@ -183,6 +196,12 @@ public abstract class GitCommandBuilder<TResult>(IGitProcessRunner runner, Absol
 		if (PassesPathsLiterally)
 		{
 			arguments.Add("--literal-pathspecs");
+		}
+
+		// Also a global option, so it has to come before the verb.
+		if (SkipsOptionalLocks)
+		{
+			arguments.Add("--no-optional-locks");
 		}
 
 		AppendVerbArguments(arguments);
