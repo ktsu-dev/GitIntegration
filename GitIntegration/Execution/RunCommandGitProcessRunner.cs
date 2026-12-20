@@ -52,6 +52,15 @@ public sealed class RunCommandGitProcessRunner(GitOptions options) : IGitProcess
 	/// <c>--no-ext-diff</c>.
 	/// </para>
 	/// <para>
+	/// Git refuses to combine <c>--literal-pathspecs</c>, which every builder that passes caller paths
+	/// adds, with any other global pathspec setting, so an inherited <c>GIT_ICASE_PATHSPECS</c>,
+	/// <c>GIT_GLOB_PATHSPECS</c> or <c>GIT_NOGLOB_PATHSPECS</c> would fail every path-filtered verb.
+	/// <c>GIT_LITERAL_PATHSPECS</c> is cleared too, so that the argument alone decides. Git sets
+	/// <c>GIT_QUARANTINE_PATH</c> for <c>pre-receive</c> and <c>update</c> hooks and refuses every ref
+	/// update while it is set, so a tool running from such a hook could not commit, branch, tag, fetch
+	/// or push (ktsu-dev/GitIntegration#237).
+	/// </para>
+	/// <para>
 	/// None of this was possible before <c>ktsu.RunCommand</c> 1.5.0, which added
 	/// <see cref="CommandOptions.EnvironmentVariables"/> and removes a variable whose value is
 	/// <c>null</c>. The entries are an overlay, so every other variable the calling process had is
@@ -72,6 +81,11 @@ public sealed class RunCommandGitProcessRunner(GitOptions options) : IGitProcess
 			["GIT_NAMESPACE"] = null,
 			["GIT_PREFIX"] = null,
 			["GIT_DIFF_OPTS"] = null,
+			["GIT_LITERAL_PATHSPECS"] = null,
+			["GIT_GLOB_PATHSPECS"] = null,
+			["GIT_NOGLOB_PATHSPECS"] = null,
+			["GIT_ICASE_PATHSPECS"] = null,
+			["GIT_QUARANTINE_PATH"] = null,
 		};
 
 	/// <inheritdoc />
