@@ -235,6 +235,33 @@ public sealed class GitWorktreeBuilderTests
 	}
 
 	[TestMethod]
+	public void EmitsForceTwiceOnRemoveIncludingLocked()
+	{
+		// git removes a locked worktree only when --force is given twice (ktsu-dev/GitIntegration#174).
+		RecordingGitProcessRunner runner = new();
+		GitWorktreeRemoveBuilder builder = new(runner, TestPaths.Root, TestPaths.Worktree);
+		_ = builder.IncludingLocked();
+
+		CollectionAssert.AreEqual(
+			Expect("worktree", "remove", "--force", "--force", "--end-of-options", TestPaths.Worktree.WeakString),
+			builder.BuildArguments().ToArray());
+	}
+
+	[TestMethod]
+	public void EmitsForceTwiceOnRemoveIncludingLockedWhateverTheOrderWithForce()
+	{
+		RecordingGitProcessRunner runner = new();
+		GitWorktreeRemoveBuilder forceFirst = new(runner, TestPaths.Root, TestPaths.Worktree);
+		_ = forceFirst.Force().IncludingLocked();
+		GitWorktreeRemoveBuilder lockedFirst = new(runner, TestPaths.Root, TestPaths.Worktree);
+		_ = lockedFirst.IncludingLocked().Force();
+
+		string[] expected = Expect("worktree", "remove", "--force", "--force", "--end-of-options", TestPaths.Worktree.WeakString);
+		CollectionAssert.AreEqual(expected, forceFirst.BuildArguments().ToArray());
+		CollectionAssert.AreEqual(expected, lockedFirst.BuildArguments().ToArray());
+	}
+
+	[TestMethod]
 	public void BuildsTheWorktreePruneVector()
 	{
 		RecordingGitProcessRunner runner = new();

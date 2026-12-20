@@ -15,9 +15,23 @@ public interface IGitWorktreeRemoveBuilder : IGitCommandBuilder<GitCompleted>
 	/// <remarks>
 	/// Git refuses to remove a worktree holding modified tracked files or untracked files, since
 	/// doing so discards them. This says the caller knows.
+	/// <para>
+	/// It does not cover a locked worktree (<see cref="GitWorktree.IsLocked"/>): git still refuses
+	/// that one. Use <see cref="IncludingLocked"/> to remove it.
+	/// </para>
 	/// </remarks>
 	/// <returns>The same builder, to allow chaining.</returns>
 	public IGitWorktreeRemoveBuilder Force();
+
+	/// <summary>Removes the worktree even when it is locked, and even when it is not clean.</summary>
+	/// <remarks>
+	/// Git removes a locked worktree only when <c>--force</c> is given twice, and the doubled flag
+	/// also implies <see cref="Force"/>, so calling both changes nothing. A lock usually means another
+	/// tool still relies on the worktree, for example one on removable media; read
+	/// <see cref="GitWorktree.LockReason"/> before overriding it (ktsu-dev/GitIntegration#174).
+	/// </remarks>
+	/// <returns>The same builder, to allow chaining.</returns>
+	public IGitWorktreeRemoveBuilder IncludingLocked();
 }
 
 /// <summary>
@@ -47,11 +61,19 @@ internal sealed class GitWorktreeRemoveBuilder(
 	private readonly AbsoluteDirectoryPath _path = Ensure.NotNull(path);
 
 	private bool _force;
+	private bool _includingLocked;
 
 	/// <inheritdoc />
 	public IGitWorktreeRemoveBuilder Force()
 	{
 		_force = true;
+		return this;
+	}
+
+	/// <inheritdoc />
+	public IGitWorktreeRemoveBuilder IncludingLocked()
+	{
+		_includingLocked = true;
 		return this;
 	}
 
@@ -63,7 +85,13 @@ internal sealed class GitWorktreeRemoveBuilder(
 		arguments.Add("worktree");
 		arguments.Add("remove");
 
-		if (_force)
+		// --force once overrides a dirty working directory; twice also overrides a lock.
+		if (_force || _includingLocked)
+		{
+			arguments.Add("--force");
+		}
+
+		if (_includingLocked)
 		{
 			arguments.Add("--force");
 		}
