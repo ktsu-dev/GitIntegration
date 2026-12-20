@@ -291,7 +291,9 @@ Non-obvious, load-bearing design points:
    apply" on stderr, since `pull.rebase` can pick a rebase the caller never asked for —
    `CreateException` is overridden to look for `CONFLICT` on standard *output*, the same trap
    `commit` sets with "nothing to commit" on stderr-vs-stdout, and `LC_ALL=C` is what makes matching
-   the literal word dependable.
+   the literal word dependable. Every pull passes `-c rebase.backend=merge` ahead of the verb,
+   because a host's `rebase.backend=apply` stops without "could not apply" and would be reported as
+   a merge (#326).
 
 9. **`checkout` is the one verb that does not use `--end-of-options`, and that is a git bug rather
    than a choice here.** git ≤ 2.43 strips the marker only when `PARSE_OPT_KEEP_DASHDASH` is unset
