@@ -1,7 +1,6 @@
-## v4.4.1 (patch)
+## v4.4.2 (patch)
 
-Changes since v4.4.0:
+Changes since v4.4.1:
 
-- Merge remote-tracking branch 'origin/main' into claude/status-no-optional-locks-197 (Claude)
-- Run Status() with --no-optional-locks so it never takes index.lock [patch] (Claude)
+- fix: do not cancel commit readback after git commit succeeds (Beehtrix)
 
