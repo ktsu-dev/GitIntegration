@@ -249,7 +249,9 @@ internal sealed class GitCommitBuilder(
 			throw CreateException(result);
 		}
 
-		return await ReadBackAsync(cancellationToken).ConfigureAwait(false);
+		// git commit has already exited 0 and moved HEAD, so the caller's token must not turn the
+		// bounded readback into a cancellation that invites a duplicate commit on retry.
+		return await ReadBackAsync(CancellationToken.None).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
@@ -262,7 +264,7 @@ internal sealed class GitCommitBuilder(
 		// The readback is skipped entirely when the commit failed — there is nothing to read back,
 		// and running it would report the previous commit as though it were this one.
 		return result.Success
-			? GitResult<GitCommit>.FromValue(await ReadBackAsync(cancellationToken).ConfigureAwait(false))
+			? GitResult<GitCommit>.FromValue(await ReadBackAsync(CancellationToken.None).ConfigureAwait(false))
 			: GitResult<GitCommit>.FromError(new GitCommandError
 			{
 				ExitCode = result.ExitCode,
