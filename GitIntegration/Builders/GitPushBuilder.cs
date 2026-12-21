@@ -313,7 +313,7 @@ internal sealed class GitPushBuilder(IGitProcessRunner runner, AbsoluteDirectory
 				result.Arguments,
 				result.StandardError,
 				parsed)
-			: CreateException(result);
+			: await CreateExceptionAsync(result, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />

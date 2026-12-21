@@ -364,3 +364,63 @@ public sealed class GitParseException : GitException
 	/// <param name="innerException">The underlying failure.</param>
 	public GitParseException(string message, Exception innerException) : base(message, innerException) { }
 }
+
+/// <summary>
+/// The installed git is older than the oldest release this library supports, and failed because of it.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Every verb that takes a caller-supplied name or path passes it after <c>--end-of-options</c>, so a
+/// value beginning with a dash stays an operand. git added that marker in 2.24, and an older git
+/// rejects it with its own <c>unknown option</c> message, which names neither the cause nor the fix.
+/// </para>
+/// <para>
+/// The version is checked only when a command fails and git's diagnostic mentions the marker, so a
+/// supported git never runs an extra process. A probe that fails, or reports a supported version,
+/// leaves the original <see cref="GitCommandException"/> in place. This type derives from
+/// <see cref="GitCommandException"/>, so a handler written for that type still catches it, and
+/// <see cref="GitCommandException.ExitCode"/>, <see cref="GitCommandException.Arguments"/> and
+/// <see cref="GitCommandException.StandardError"/> describe the command that failed.
+/// </para>
+/// </remarks>
+public sealed class GitVersionNotSupportedException : GitCommandException
+{
+	/// <summary>The major component of the oldest supported git.</summary>
+	public const int MinimumMajor = 2;
+
+	/// <summary>The minor component of the oldest supported git.</summary>
+	public const int MinimumMinor = 24;
+
+	/// <summary>The oldest supported git, as <c>major.minor</c>.</summary>
+	public const string MinimumVersion = "2.24";
+
+	/// <summary>Gets the version of the git that failed, when it is known.</summary>
+	public GitVersion? DetectedVersion { get; }
+
+	/// <summary>Initializes a new instance of the <see cref="GitVersionNotSupportedException"/> class.</summary>
+	public GitVersionNotSupportedException() { }
+
+	/// <summary>Initializes a new instance of the <see cref="GitVersionNotSupportedException"/> class.</summary>
+	/// <param name="message">The message describing the failure.</param>
+	public GitVersionNotSupportedException(string message) : base(message) { }
+
+	/// <summary>Initializes a new instance of the <see cref="GitVersionNotSupportedException"/> class.</summary>
+	/// <param name="message">The message describing the failure.</param>
+	/// <param name="innerException">The underlying failure.</param>
+	public GitVersionNotSupportedException(string message, Exception innerException) : base(message, innerException) { }
+
+	/// <summary>Initializes a new instance of the <see cref="GitVersionNotSupportedException"/> class.</summary>
+	/// <param name="message">The message describing the failure.</param>
+	/// <param name="exitCode">The exit code git returned.</param>
+	/// <param name="arguments">The argument vector that produced the failure.</param>
+	/// <param name="standardError">Everything git wrote to standard error.</param>
+	/// <param name="detectedVersion">The version of the git that failed.</param>
+	public GitVersionNotSupportedException(
+		string message,
+		int exitCode,
+		IReadOnlyList<string> arguments,
+		string standardError,
+		GitVersion detectedVersion)
+		: base(message, exitCode, arguments, standardError) =>
+		DetectedVersion = detectedVersion;
+}
