@@ -3,6 +3,7 @@
 namespace ktsu.GitIntegration.Test;
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 using ktsu.Semantics.Strings;
@@ -354,6 +355,85 @@ public class GitCommitBuilderTests
 		await Assert.ThrowsExactlyAsync<GitParseException>(
 			async () => await builder.ExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false))
 			.ConfigureAwait(false);
+	}
+
+	[TestMethod]
+	public async Task ExecuteReturnsTheCommitWhenTheTokenIsSignalledAfterGitCommitSucceedsAsync()
+	{
+		// git commit exited 0, so HEAD already moved. A token that fires while the readback runs
+		// must not report the completed commit as cancelled, or a retry makes a duplicate commit.
+		using CancellationTokenSource cts = new();
+		CancelAfterCommitRunner runner = new(cts);
+		GitCommitBuilder builder = new(runner, TestPaths.Root, Message);
+
+		GitCommit commit = await builder.ExecuteAsync(cts.Token).ConfigureAwait(false);
+
+		Assert.AreEqual(Sha.As<GitCommitSha>(), commit.Sha);
+		Assert.AreEqual(2, runner.Calls);
+	}
+
+	[TestMethod]
+	public async Task TryExecuteReturnsTheCommitWhenTheTokenIsSignalledAfterGitCommitSucceedsAsync()
+	{
+		using CancellationTokenSource cts = new();
+		CancelAfterCommitRunner runner = new(cts);
+		GitCommitBuilder builder = new(runner, TestPaths.Root, Message);
+
+		GitResult<GitCommit> result = await builder.TryExecuteAsync(cts.Token).ConfigureAwait(false);
+
+		Assert.IsTrue(result.Success);
+		Assert.AreEqual(Sha.As<GitCommitSha>(), result.Value?.Sha);
+		Assert.AreEqual(2, runner.Calls);
+	}
+
+	[TestMethod]
+	public async Task ATokenSignalledBeforeGitCommitExitsStillCancelsAsync()
+	{
+		using CancellationTokenSource cts = new();
+		await cts.CancelAsync().ConfigureAwait(false);
+		CancelAfterCommitRunner runner = new(cts);
+		GitCommitBuilder builder = new(runner, TestPaths.Root, Message);
+
+		await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+			async () => await builder.ExecuteAsync(cts.Token).ConfigureAwait(false))
+			.ConfigureAwait(false);
+		Assert.AreEqual(1, runner.Calls);
+	}
+
+	/// <summary>
+	/// Cancels the caller's token as soon as <c>git commit</c> returns success, and honours the
+	/// token it is given on the readback call.
+	/// </summary>
+	private sealed class CancelAfterCommitRunner(CancellationTokenSource cts) : IGitProcessRunner
+	{
+		public int Calls { get; private set; }
+
+		public async Task<GitProcessResult> RunAsync(GitProcessRequest request, CancellationToken cancellationToken = default)
+		{
+			ArgumentNullException.ThrowIfNull(request);
+			Calls++;
+			cancellationToken.ThrowIfCancellationRequested();
+
+			if (Calls == 1)
+			{
+				await cts.CancelAsync().ConfigureAwait(false);
+				return new GitProcessResult
+				{
+					ExitCode = 0,
+					StandardOutput = "[main 9429d20] subject here\n",
+					StandardError = string.Empty,
+					Arguments = [.. request.Arguments],
+				};
+			}
+
+			return new GitProcessResult
+			{
+				ExitCode = 0,
+				StandardOutput = ReadBack,
+				StandardError = string.Empty,
+				Arguments = [.. request.Arguments],
+			};
+		}
 	}
 
 	public TestContext TestContext { get; set; } = null!;
