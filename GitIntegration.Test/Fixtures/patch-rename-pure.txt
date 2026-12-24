@@ -1,0 +1,12 @@
+diff --git a/old.txt b/new.txt
+similarity index 100%
+rename from old.txt
+rename to new.txt
+diff --git a/other.txt b/other.txt
+index 814f4a4..24b7b4d 100644
+--- a/other.txt
++++ b/other.txt
+@@ -1,2 +1,2 @@
+ one
+-two
++two-CHANGED

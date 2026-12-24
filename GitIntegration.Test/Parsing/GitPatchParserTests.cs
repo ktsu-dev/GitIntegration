@@ -16,6 +16,11 @@ public class GitPatchParserTests
 	// `git -c color.ui=false diff --no-ext-diff --no-textconv -U3`. patch-new-file.txt and
 	// patch-deleted-file.txt add `--cached` to that, because `new file mode` and `deleted file
 	// mode` headers only appear for a change that is already in the index.
+	//
+	// patch-rename-pure.txt and patch-mode-change.txt were captured from git 2.43.0 on Linux with the
+	// same command, adding `--cached -M` for the rename (a `git mv` with no edit) and using an
+	// unstaged `chmod +x` for the mode change. Each is followed by an ordinary modified file, so a
+	// parser that swallowed the next `diff --git` line as header would be caught (#186).
 
 	/// <summary>Reads a captured fixture's raw text from the test output's Fixtures directory.</summary>
 	private static string Fixture(string name) =>
@@ -64,6 +69,66 @@ public class GitPatchParserTests
 		Assert.IsTrue(
 			file.Hunks.Count > 0,
 			"A rename can carry content changes too, and treating rename as hunkless drops them.");
+	}
+
+	[TestMethod]
+	public void ReadsAPureRenameAsHeadersWithNoHunks()
+	{
+		GitPatch patch = GitPatchParser.Parse(Fixture("patch-rename-pure.txt"));
+
+		Assert.AreEqual(2, patch.Files.Count);
+
+		GitFilePatch rename = patch.Files[0];
+		Assert.AreEqual(GitChangeKind.Renamed, rename.Kind);
+		Assert.AreEqual("new.txt", rename.Path.WeakString);
+		Assert.AreEqual("old.txt", rename.OriginalPath?.WeakString);
+		Assert.IsEmpty(rename.Hunks, "A 100% similar rename has headers and no hunks.");
+		Assert.IsFalse(rename.IsBinary);
+		Assert.IsFalse(rename.IsConflicted);
+		StringAssert.Contains(rename.Header, "similarity index 100%", StringComparison.Ordinal);
+		StringAssert.Contains(rename.Header, "rename from old.txt", StringComparison.Ordinal);
+		StringAssert.Contains(rename.Header, "rename to new.txt", StringComparison.Ordinal);
+		Assert.IsFalse(
+			rename.Header.Contains("other.txt", StringComparison.Ordinal),
+			"The next file's diff --git line starts a new entry rather than joining this header.");
+
+		AssertFollowingFileParses(patch.Files[1]);
+	}
+
+	[TestMethod]
+	public void ReadsAModeOnlyChangeAsHeadersWithNoHunks()
+	{
+		GitPatch patch = GitPatchParser.Parse(Fixture("patch-mode-change.txt"));
+
+		Assert.AreEqual(2, patch.Files.Count);
+
+		GitFilePatch mode = patch.Files[0];
+		Assert.AreEqual(GitChangeKind.Modified, mode.Kind);
+		Assert.AreEqual("build.sh", mode.Path.WeakString);
+		Assert.IsNull(mode.OriginalPath);
+		Assert.IsEmpty(mode.Hunks, "A chmod with no content change has headers and no hunks.");
+		Assert.IsFalse(mode.IsBinary);
+		Assert.IsFalse(mode.IsConflicted);
+		StringAssert.Contains(mode.Header, "old mode 100644", StringComparison.Ordinal);
+		StringAssert.Contains(mode.Header, "new mode 100755", StringComparison.Ordinal);
+		Assert.IsFalse(
+			mode.Header.Contains("other.txt", StringComparison.Ordinal),
+			"The next file's diff --git line starts a new entry rather than joining this header.");
+
+		AssertFollowingFileParses(patch.Files[1]);
+	}
+
+	private static void AssertFollowingFileParses(GitFilePatch file)
+	{
+		Assert.AreEqual("other.txt", file.Path.WeakString);
+		Assert.AreEqual(GitChangeKind.Modified, file.Kind);
+		GitHunk hunk = file.Hunks.Single();
+		Assert.AreEqual(1, hunk.OldStart);
+		Assert.AreEqual(2, hunk.OldCount);
+		Assert.AreEqual(1, hunk.NewStart);
+		Assert.AreEqual(2, hunk.NewCount);
+		Assert.AreEqual(1, hunk.Lines.Count(line => line.Kind == GitPatchLineKind.Removed));
+		Assert.AreEqual(1, hunk.Lines.Count(line => line.Kind == GitPatchLineKind.Added));
 	}
 
 	[TestMethod]
