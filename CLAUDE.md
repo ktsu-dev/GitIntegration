@@ -363,6 +363,13 @@ Non-obvious, load-bearing design points:
     on that line and reporting it verbatim would make an uninitialised submodule indistinguishable
     from a synchronised one.
 
+    **A failed whole-repository `submodule status` falls back to one call per gitlink.** git dies with
+    exit 128 on the first gitlink that has no `.gitmodules` mapping (a nested repository committed
+    directly), so one stray entry would otherwise leave every submodule `Unknown`. Each per-path call
+    passes the path after `--` with `--literal-pathspecs`; only the entries git still cannot describe
+    stay `Unknown` (#191). The fallback runs only after the single call fails, so a healthy repository
+    still costs two invocations in total.
+
     **The stage field is the third thing `ls-files` says, and it decides how many records a path
     gets.** A merged path carries stage `0` once; an unmerged one — a submodule both sides of a merge
     moved to divergent commits — carries no stage `0` at all and appears once per stage present, each
