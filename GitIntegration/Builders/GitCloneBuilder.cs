@@ -287,24 +287,24 @@ internal sealed class GitCloneBuilder(
 	/// <returns><see langword="true"/> when nothing the clone created is left.</returns>
 	private bool TryRemoveWhatTheCloneCreated(bool existedBefore)
 	{
-		string destination = _destination.WeakString;
+		string destinationPath = _destination.WeakString;
 
 		try
 		{
-			if (!_fileSystem.Directory.Exists(destination))
+			if (!_fileSystem.Directory.Exists(destinationPath))
 			{
 				return true;
 			}
 
-			ClearReadOnly(destination);
+			ClearReadOnly(destinationPath);
 
 			if (!existedBefore)
 			{
-				_fileSystem.Directory.Delete(destination, recursive: true);
+				_fileSystem.Directory.Delete(destinationPath, recursive: true);
 				return true;
 			}
 
-			foreach (string entry in _fileSystem.Directory.GetFileSystemEntries(destination))
+			foreach (string entry in _fileSystem.Directory.GetFileSystemEntries(destinationPath))
 			{
 				if (_fileSystem.Directory.Exists(entry) &&
 					!_fileSystem.File.GetAttributes(entry).HasFlag(System.IO.FileAttributes.ReparsePoint))
@@ -317,7 +317,7 @@ internal sealed class GitCloneBuilder(
 				}
 			}
 
-			return _fileSystem.Directory.GetFileSystemEntries(destination).Length == 0;
+			return _fileSystem.Directory.GetFileSystemEntries(destinationPath).Length == 0;
 		}
 		catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
 		{
