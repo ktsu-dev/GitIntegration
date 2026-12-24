@@ -26,9 +26,12 @@ public interface IGitInitBuilder : IGitCommandBuilder<GitInitResult>
 	/// git runs. An existing bare repository at the target is re-initialized as usual.
 	/// </para>
 	/// <para>
-	/// The reverse is left to git: an <c>Init</c> without <c>Bare()</c> on an existing bare repository
-	/// re-initializes it, the repository stays bare, and <see cref="GitInitResult.AlreadyExisted"/> is
-	/// <see langword="true"/>.
+	/// The reverse is refused the same way: an <c>Init</c> without <c>Bare()</c> on an existing bare
+	/// repository. git would not re-initialize it, but create a new, empty repository in a
+	/// <c>.git</c> directory inside it, after which the bare repository's files read as untracked
+	/// files of the new one. A target that is the <c>.git</c> directory of a repository with a working
+	/// tree is refused with or without <c>Bare()</c>: plain <c>init</c> would nest another repository
+	/// inside it, and <c>init --bare</c> would set <c>core.bare</c> on the working copy (#318).
 	/// </para>
 	/// </remarks>
 	/// <returns>The same builder, to allow chaining.</returns>
@@ -63,7 +66,7 @@ internal sealed class GitInitBuilder(IGitProcessRunner runner, AbsoluteDirectory
 	private GitBranchName? _initialBranch;
 	private bool _bare;
 	private bool _alreadyExisted;
-	private bool _targetIsWorkTreeRoot;
+	private string? _refusal;
 
 	/// <inheritdoc />
 	public IGitInitBuilder Bare()
@@ -133,11 +136,11 @@ internal sealed class GitInitBuilder(IGitProcessRunner runner, AbsoluteDirectory
 		// failure handling for no gain.
 		await ProbeAsync(cancellationToken).ConfigureAwait(false);
 
-		if (WouldWriteIntoWorkTree)
+		if (_refusal is not null)
 		{
 			// Exit code -1 and an empty vector, because no git command ran. GitCommandException
 			// documents -1 as its "no data" default for exactly this reason.
-			throw new GitCommandException(BareIntoWorkTreeMessage, -1, [], string.Empty);
+			throw new GitCommandException(_refusal, -1, [], string.Empty);
 		}
 
 		return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
@@ -148,13 +151,13 @@ internal sealed class GitInitBuilder(IGitProcessRunner runner, AbsoluteDirectory
 	{
 		await ProbeAsync(cancellationToken).ConfigureAwait(false);
 
-		if (WouldWriteIntoWorkTree)
+		if (_refusal is not null)
 		{
 			return GitResult<GitInitResult>.FromError(new GitCommandError
 			{
 				ExitCode = -1,
 				Arguments = [],
-				StandardError = BareIntoWorkTreeMessage,
+				StandardError = _refusal,
 			});
 		}
 
@@ -162,14 +165,57 @@ internal sealed class GitInitBuilder(IGitProcessRunner runner, AbsoluteDirectory
 	}
 
 	/// <summary>
-	/// Whether <c>git init --bare</c> would write a bare repository's files into an existing
-	/// working tree, rather than re-initialize anything.
+	/// Decides, from the probe's answer, whether <c>git init</c> would damage what is at the target
+	/// rather than create or re-initialize a repository, and if so says why.
 	/// </summary>
-	private bool WouldWriteIntoWorkTree => _bare && _targetIsWorkTreeRoot;
+	/// <param name="output">The trimmed output of the probe.</param>
+	/// <param name="bare">Whether <c>Bare()</c> was asked for.</param>
+	/// <param name="target">The target, for the message.</param>
+	/// <returns>The reason to refuse, or <see langword="null"/> when <c>git init</c> may run.</returns>
+	internal static string? RefusalFor(string output, bool bare, string target)
+	{
+		if (bare && IsWorkTreeRoot(output))
+		{
+			// git init --bare writes a bare repository's files into the working tree, and exits 0.
+			return $"The bare init target '{target}' is the root of an existing working tree; " +
+				"git would write a bare repository's files into it.";
+		}
 
-	private string BareIntoWorkTreeMessage =>
-		$"The bare init target '{_targetPath.WeakString}' is the root of an existing working tree; " +
-		"git would write a bare repository's files into it.";
+		if (!IsGitDirectory(output))
+		{
+			return null;
+		}
+
+		if (!IsBare(output))
+		{
+			// The .git directory of a repository with a working tree: plain init nests a .git/.git,
+			// and init --bare sets core.bare=true on the working copy.
+			return $"The init target '{target}' is the git directory of a repository with a working tree; " +
+				(bare
+					? "git would mark that repository bare, and its working tree would stop working."
+					: "git would create a new repository nested inside it.");
+		}
+
+		// A bare repository: init --bare re-initializes it, but plain init creates a new, empty
+		// repository in a .git directory inside it.
+		return bare
+			? null
+			: $"The init target '{target}' is a bare repository; git would create a new, empty " +
+				"repository nested inside it instead of re-initializing it. Use Bare() to re-initialize it.";
+	}
+
+	/// <summary>Reads the probe's answer: whether the target is itself a git directory.</summary>
+	/// <param name="output">The trimmed output of the probe.</param>
+	/// <returns><see langword="true"/> when <c>--git-dir</c> printed <c>.</c>.</returns>
+	internal static bool IsGitDirectory(string output)
+	{
+		string[] lines = Ensure.NotNull(output).Split('\n');
+
+		return lines.Length >= 2 && string.Equals(lines[1].TrimEnd('\r'), ".", StringComparison.Ordinal);
+	}
+
+	private static bool IsBare(string output) =>
+		string.Equals(Ensure.NotNull(output).Split('\n')[0].TrimEnd('\r'), "true", StringComparison.Ordinal);
 
 	private async Task ProbeAsync(CancellationToken cancellationToken)
 	{
@@ -192,7 +238,7 @@ internal sealed class GitInitBuilder(IGitProcessRunner runner, AbsoluteDirectory
 
 		bool found = probe.Success && probe.Value is not null;
 		_alreadyExisted = found && IsRepositoryRoot(probe.Value!);
-		_targetIsWorkTreeRoot = found && IsWorkTreeRoot(probe.Value!);
+		_refusal = found ? RefusalFor(probe.Value!, _bare, _targetPath.WeakString) : null;
 	}
 
 	/// <summary>

@@ -145,6 +145,7 @@ public class GitInitBuilderTests
 			.Then(standardOutput: "true\n.\n")
 			.Then(standardOutput: "Reinitialized existing Git repository in /dev/new-repo/\n");
 		GitInitBuilder builder = new(runner, Target);
+		_ = builder.Bare();
 
 		GitInitResult result = await builder.ExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
 
@@ -176,6 +177,35 @@ public class GitInitBuilderTests
 		Assert.IsFalse(GitInitBuilder.IsRepositoryRoot("false\n/dev/.git\n../"), "subdirectory of a repository");
 		Assert.IsFalse(GitInitBuilder.IsRepositoryRoot("true\n/dev/bare"), "subdirectory of a bare repository");
 		Assert.IsFalse(GitInitBuilder.IsRepositoryRoot(string.Empty), "no output");
+	}
+
+	[TestMethod]
+	public void RefusesOnlyTheInitsThatWouldDamageTheTarget()
+	{
+		// #318: a target that is itself a git directory ("." from --git-dir) was always let through.
+		Assert.IsNotNull(GitInitBuilder.RefusalFor("true\n.", bare: false, "t"), "plain init on a bare repository nests a new one");
+		Assert.IsNull(GitInitBuilder.RefusalFor("true\n.", bare: true, "t"), "bare init on a bare repository re-initializes it");
+		Assert.IsNotNull(GitInitBuilder.RefusalFor("false\n.", bare: false, "t"), "plain init on a .git directory nests a new one");
+		Assert.IsNotNull(GitInitBuilder.RefusalFor("false\n.", bare: true, "t"), "bare init on a .git directory marks the working copy bare");
+		Assert.IsNotNull(GitInitBuilder.RefusalFor("false\n.git", bare: true, "t"), "bare init on a working-tree root");
+		Assert.IsNull(GitInitBuilder.RefusalFor("false\n.git", bare: false, "t"), "plain init on a working-tree root re-initializes it");
+		Assert.IsNull(GitInitBuilder.RefusalFor("false\n/elsewhere/sg", bare: false, "t"), ".git file at the target");
+		Assert.IsNull(GitInitBuilder.RefusalFor("false\n/dev/.git\n../", bare: false, "t"), "subdirectory of a repository");
+		Assert.IsNull(GitInitBuilder.RefusalFor("true\n/dev/bare", bare: false, "t"), "subdirectory of a bare repository");
+	}
+
+	[TestMethod]
+	public async Task RefusesAPlainInitOnABareRepositoryBeforeRunningGitAsync()
+	{
+		// Only the probe is scripted: git init must not run.
+		ScriptedGitProcessRunner runner = new ScriptedGitProcessRunner()
+			.Then(standardOutput: "true\n.\n");
+		GitInitBuilder builder = new(runner, Target);
+
+		GitResult<GitInitResult> result = await builder.TryExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+
+		Assert.IsFalse(result.Success);
+		Assert.AreEqual(-1, result.Error?.ExitCode);
 	}
 
 	[TestMethod]
