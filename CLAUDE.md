@@ -692,6 +692,14 @@ Worktree support **is** in scope and is implemented: `Worktrees()`, `AddWorktree
 GitHub auth design (`docs/superpowers/specs/2026-09-21-worktrees-and-github-auth-design.md`) brought
 it in.
 
+`AddWorktree(...).CheckingOut(branch)` probes before it runs `worktree add`, because git checks out a
+name that is neither a local branch nor a branch on exactly one remote (`origin/main`, a tag, an
+abbreviated id) as a detached `HEAD` and exits 0. The probe is one `for-each-ref` for
+`refs/heads/<name>` and `refs/remotes/*/<name>`, plus `git remote` only when a remote-tracking ref
+matched, since a remote's name may contain a slash. Any other name is refused with exit code -1 and
+no worktree is created (#249). If the probe itself fails, `worktree add` runs and reports git's own
+error.
+
 ## Testing
 
 Uses MSTest via `MSTest.Sdk`. Two fakes drive the builder and client tests without invoking a real
