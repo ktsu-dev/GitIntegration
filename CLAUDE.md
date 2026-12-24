@@ -260,6 +260,15 @@ Non-obvious, load-bearing design points:
    a directory can appear between the check and the clone, so git's own refusal is the authority,
    not this check.
 
+   A clone stopped by `GitOptions.Timeout` or a cancellation is killed, so git's own clean-up never
+   runs and a partial `.git` would stay behind for `IsClonedAsync()` to report as a clone. The
+   builder removes it before rethrowing: the whole destination if it did not exist, only its
+   contents if it existed (and, having passed the check, was empty). It never touches a destination
+   that held anything, and it retries briefly because the killed process may still be exiting
+   (#253). `GitCloneInterruptedTests` stalls the clone with an `uploadpack.packObjectsHook` set
+   through `GIT_CONFIG_GLOBAL`, since git ignores that key in repository config and drops `-c`
+   config for a local transport.
+
 6. **`Push` makes `ExecuteAsync` and `TryExecuteAsync` mean different things.** Every other verb's
    two entry points differ only in exception-versus-result; `push` is the one place they diverge in
    more than that. A rejected push exits non-zero *and* prints a complete porcelain record of every
