@@ -403,6 +403,11 @@ if (atRisk.Count > 0)
 on a detached HEAD — the normal state of a submodule working directory, and exactly the case where a
 wrong answer costs work.
 
+`ExcludingRemoteTrackingRefs()` counts two namespaces as remote copies: `refs/remotes`, and
+`refs/prefetch`, where `git maintenance start` and Scalar prefetch remote branches without moving
+`origin/main`. A commit reachable only from refs elsewhere, such as `refs/stash` or a detached HEAD,
+is reported.
+
 ### Counting Commits Without Listing Them
 
 ```csharp

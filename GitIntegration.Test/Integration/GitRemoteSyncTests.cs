@@ -136,6 +136,61 @@ public class GitRemoteSyncTests
 	}
 
 	[TestMethod]
+	public async Task TreatsPrefetchedCommitsAsAlreadyOnTheRemoteAsync()
+	{
+		// git maintenance's prefetch task and Scalar fetch into refs/prefetch/remotes/<remote>/*
+		// without moving origin/main. --all includes that namespace and --remotes does not, so a
+		// commit that came from the remote used to be reported as work that exists nowhere else
+		// (ktsu-dev/GitIntegration#254). A commit on a local branch or a detached HEAD still is.
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository remoteDirectory = new();
+		using TemporaryRepository workingDirectory = new();
+
+		AbsoluteDirectoryPath remote = await CreateBareRemoteAsync(remoteDirectory, cancellationToken).ConfigureAwait(false);
+		GitRepository repository = await CreateWorkingCopyAsync(workingDirectory, remote, cancellationToken).ConfigureAwait(false);
+
+		_ = await CommitFileAsync(repository, workingDirectory, "a.txt", "one\n", "pushed", cancellationToken).ConfigureAwait(false);
+
+		_ = await repository.Push()
+			.ToRemote(Origin)
+			.WithBranch(Main)
+			.SettingUpstream()
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		// Stand in for a prefetch: a commit reachable only from refs/prefetch/remotes/origin/main, with
+		// main and origin/main left where they were.
+		_ = await CommitFileAsync(repository, workingDirectory, "b.txt", "two\n", "remote-new", cancellationToken).ConfigureAwait(false);
+		_ = await new GitTextBuilder(repository.ProcessRunner!, repository.LocalPath, "update-ref", "refs/prefetch/remotes/origin/main", "HEAD")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await new GitTextBuilder(repository.ProcessRunner!, repository.LocalPath, "reset", "--hard", "HEAD~1")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		IReadOnlyList<GitCommit> prefetchedOnly = await repository.Log()
+			.IncludingAllRefs()
+			.ExcludingRemoteTrackingRefs()
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.AreEqual(0, prefetchedOnly.Count);
+
+		GitCommit onBranch = await CommitFileAsync(
+			repository, workingDirectory, "c.txt", "three\n", "local", cancellationToken).ConfigureAwait(false);
+		_ = await new GitTextBuilder(repository.ProcessRunner!, repository.LocalPath, "checkout", "--detach")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		GitCommit detached = await CommitFileAsync(
+			repository, workingDirectory, "d.txt", "four\n", "detached", cancellationToken).ConfigureAwait(false);
+
+		IReadOnlyList<GitCommit> localWork = await repository.Log()
+			.IncludingAllRefs()
+			.ExcludingRemoteTrackingRefs()
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		CollectionAssert.AreEquivalent(
+			new[] { onBranch.Sha, detached.Sha },
+			localWork.Select(static commit => commit.Sha).ToArray());
+	}
+
+	[TestMethod]
 	public async Task NarrowsTheUnpushedQueryToARevisionWithoutNegatingItAsync()
 	{
 		// Combining ExcludingRemoteTrackingRefs with ForRevision is the case the closing --not
