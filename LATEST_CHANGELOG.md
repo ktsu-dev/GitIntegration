@@ -1,9 +1,9 @@
-## v4.5.0 (minor)
+## v4.5.1 (patch)
 
-Changes since v4.4.0:
+Changes since v4.5.0:
 
-- fix: do not cancel commit readback after git commit succeeds (Beehtrix)
-- Name the required and installed git versions when git is older than 2.24 [minor] (Claude)
-- Merge remote-tracking branch 'origin/main' into claude/status-no-optional-locks-197 (Claude)
-- Run Status() with --no-optional-locks so it never takes index.lock [patch] (Claude)
+- Use Path.Join in the new bare-init tests, as the rest of the suite does (Claude)
+- Refuse an Init that would nest a repository in a git directory [patch] (Claude)
+- Pin the parse of a pure rename and a mode-only change with captured fixtures (Claude)
+- Test a bare prunable line and two more worktree mode resolutions (Claude)
 
