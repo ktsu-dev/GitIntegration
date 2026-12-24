@@ -172,7 +172,29 @@ public class GitLogBuilderTests
 		int not = Array.IndexOf(arguments, "--not");
 
 		Assert.AreEqual("--remotes", arguments[not + 1]);
-		Assert.AreEqual("--not", arguments[not + 2]);
+		Assert.AreEqual("--glob=refs/prefetch/*", arguments[not + 2]);
+		Assert.AreEqual("--not", arguments[not + 3]);
+	}
+
+	[TestMethod]
+	public void CountsPrefetchRefsAsRemoteCopies()
+	{
+		// git maintenance's prefetch task (and Scalar) fetches into refs/prefetch/remotes/<remote>/*,
+		// outside refs/remotes. --all includes those refs, so they have to be negated alongside
+		// --remotes or a commit that came from the remote reads as unpushed
+		// (ktsu-dev/GitIntegration#254).
+		RecordingGitProcessRunner runner = new();
+		GitLogBuilder builder = new(runner, TestPaths.Root);
+
+		_ = builder.IncludingAllRefs().ExcludingRemoteTrackingRefs();
+
+		string[] arguments = [.. builder.BuildArguments()];
+		int glob = Array.IndexOf(arguments, "--glob=refs/prefetch/*");
+
+		Assert.AreNotEqual(-1, glob);
+		Assert.IsTrue(Array.IndexOf(arguments, "--not") < glob, "The prefetch glob must be inside the negation.");
+		Assert.IsTrue(glob < Array.LastIndexOf(arguments, "--not"), "The prefetch glob must be inside the negation.");
+		Assert.IsTrue(Array.IndexOf(arguments, "--all") < glob);
 	}
 
 	[TestMethod]

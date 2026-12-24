@@ -68,7 +68,15 @@ public interface IGitLogBuilder : IGitCommandBuilder<IReadOnlyList<GitCommit>>
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// Emits <c>--not --remotes</c>. Combined with <see cref="IncludingAllRefs"/> this answers
+	/// Emits <c>--not --remotes --glob=refs/prefetch/*</c>. Besides <c>refs/remotes</c>, the
+	/// <c>refs/prefetch</c> namespace counts as a remote copy: the prefetch task of
+	/// <c>git maintenance start</c> and Scalar fetches remote branches into
+	/// <c>refs/prefetch/remotes/&lt;remote&gt;/*</c> without moving the remote-tracking branches, so
+	/// a commit found only there came from the remote. No other namespace outside
+	/// <c>refs/remotes</c> is treated as remote evidence.
+	/// </para>
+	/// <para>
+	/// Combined with <see cref="IncludingAllRefs"/> this answers
 	/// "which commits in this repository does no remote have?" — the check to run before discarding a
 	/// working copy, to know whether doing so would destroy work that exists nowhere else. Combined
 	/// with <see cref="ForRevision"/> instead, it narrows the same question to one revision's
@@ -99,6 +107,12 @@ internal sealed class GitLogBuilder(IGitProcessRunner runner, AbsoluteDirectoryP
 	private int? _skip;
 	private GitRefName? _revision;
 	private bool _firstParentOnly;
+	/// <summary>
+	/// The namespace git maintenance's prefetch task fetches remote branches into, which counts as a
+	/// remote copy for <see cref="IGitLogBuilder.ExcludingRemoteTrackingRefs"/>.
+	/// </summary>
+	internal const string PrefetchRefsGlob = "--glob=refs/prefetch/*";
+
 	private bool _includingAllRefs;
 	private bool _excludingRemoteTrackingRefs;
 
@@ -214,8 +228,16 @@ internal sealed class GitLogBuilder(IGitProcessRunner runner, AbsoluteDirectoryP
 			// deferred until after the operands: "git log --end-of-options HEAD --not --remotes" dies
 			// with "fatal: option '--not' must come before non-option arguments". Both behaviors
 			// verified against git 2.43.
+			//
+			// refs/prefetch/* is excluded with --remotes because it holds remote state too: the
+			// prefetch task of "git maintenance start" and Scalar fetches into
+			// refs/prefetch/remotes/<remote>/*, deliberately outside refs/remotes so that origin/main
+			// does not move. --all includes those refs, so without this a commit that only came from
+			// the remote reads as work that exists nowhere else (ktsu-dev/GitIntegration#254).
+			// Verified against git 2.43.
 			arguments.Add("--not");
 			arguments.Add("--remotes");
+			arguments.Add(PrefetchRefsGlob);
 			arguments.Add("--not");
 		}
 
