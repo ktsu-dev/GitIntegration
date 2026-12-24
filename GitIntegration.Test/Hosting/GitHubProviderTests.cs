@@ -559,6 +559,34 @@ public sealed class GitHubProviderTests
 		Assert.AreEqual("/repos/contoso/my-repo/pulls", handler.Requests[0].Uri.AbsolutePath);
 	}
 
+	/// <summary>
+	/// Reads the captured three-element listing, so a parser that maps only the first element, or
+	/// maps every element from the first one's fields, cannot pass the way it could against the
+	/// one-element arrays built from <c>github-pullrequest-created.json</c>
+	/// (ktsu-dev/GitIntegration#316).
+	/// </summary>
+	[TestMethod]
+	public async Task MapsEveryPullRequestOfTheCapturedListingInOrderAsync()
+	{
+		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
+			.Respond(HttpStatusCode.OK, Fixture("github-pullrequests.json"), ("Content-Type", "application/json"));
+		GitHubProvider provider = new() { Owner = "contoso".As<GitProviderOwner>(), Handler = handler };
+
+		IReadOnlyList<GitPullRequest> pullRequests = await provider
+			.GetPullRequestsAsync("example-repo".As<GitRepositoryName>(), TestContext.CancellationTokenSource.Token)
+			.ConfigureAwait(false);
+
+		Assert.HasCount(3, pullRequests);
+		Assert.AreEqual("132594".As<GitPullRequestNumber>(), pullRequests[0].Number);
+		Assert.AreEqual("132592".As<GitPullRequestNumber>(), pullRequests[1].Number);
+		Assert.AreEqual("132591".As<GitPullRequestNumber>(), pullRequests[2].Number);
+		Assert.AreEqual("example-branch-1".As<GitBranchName>(), pullRequests[0].SourceBranch);
+		Assert.AreEqual("example-branch-2".As<GitBranchName>(), pullRequests[1].SourceBranch);
+		Assert.AreEqual("example-branch-3".As<GitBranchName>(), pullRequests[2].SourceBranch);
+		Assert.AreEqual("[WIP] Fix test failure for StaticVirtualMethods regression issue".As<GitPullRequestTitle>(), pullRequests[1].Title);
+		Assert.IsTrue(pullRequests.All(pullRequest => pullRequest.State == GitPullRequestState.Open));
+	}
+
 	[TestMethod]
 	public async Task MapsAnOpenPullRequestToOpenAsync()
 	{

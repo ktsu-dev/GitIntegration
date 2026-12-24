@@ -411,11 +411,30 @@ public sealed class AzureDevOpsProviderTests
 		Assert.IsNull(repositories[1].WebURI);
 	}
 
+	/// <summary>
+	/// Asserts that an exception built from the captured <c>azure-devops-error.json</c> body kept the
+	/// whole body in <see cref="GitHostingException.ResponseBody"/>, and that its message is the
+	/// body's <c>message</c> property rather than the raw body.
+	/// </summary>
+	/// <remarks>
+	/// The error tests used to send bodies written here, which only proved the mapping reads a shape
+	/// the tests themselves chose (ktsu-dev/GitIntegration#316). The message check is what tells a
+	/// parsed body from <c>ExtractMessage</c>'s fallback to the raw text, since both contain the
+	/// captured message: only the raw text also carries the <c>typeKey</c> property.
+	/// </remarks>
+	/// <param name="exception">The exception the provider threw.</param>
+	private static void AssertCarriesTheCapturedError(GitHostingException exception)
+	{
+		Assert.AreEqual(Fixture("azure-devops-error.json"), exception.ResponseBody);
+		StringAssert.Contains(exception.Message, "TF401180: The requested pull request was not found.");
+		Assert.DoesNotContain("typeKey", exception.Message);
+	}
+
 	[TestMethod]
 	public async Task TranslatesAnUnauthorizedResponseToGitHostingAuthenticationExceptionAsync()
 	{
 		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
-			.Respond(HttpStatusCode.Unauthorized, "{\"message\":\"Access Denied\"}", ("Content-Type", "application/json"));
+			.Respond(HttpStatusCode.Unauthorized, Fixture("azure-devops-error.json"), ("Content-Type", "application/json"));
 		AzureDevOpsProvider provider = new() { Owner = "contoso".As<GitProviderOwner>(), Handler = handler };
 
 		GitHostingAuthenticationException exception = await Assert.ThrowsExactlyAsync<GitHostingAuthenticationException>(
@@ -423,7 +442,7 @@ public sealed class AzureDevOpsProviderTests
 			.ConfigureAwait(false);
 
 		Assert.AreEqual(HttpStatusCode.Unauthorized, exception.StatusCode);
-		StringAssert.Contains(exception.ResponseBody, "Access Denied");
+		AssertCarriesTheCapturedError(exception);
 	}
 
 	[TestMethod]
@@ -451,7 +470,7 @@ public sealed class AzureDevOpsProviderTests
 	public async Task TranslatesANotFoundResponseToGitHostingNotFoundExceptionAsync()
 	{
 		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
-			.Respond(HttpStatusCode.NotFound, "{\"message\":\"The requested resource was not found\"}", ("Content-Type", "application/json"));
+			.Respond(HttpStatusCode.NotFound, Fixture("azure-devops-error.json"), ("Content-Type", "application/json"));
 		AzureDevOpsProvider provider = new() { Owner = "contoso".As<GitProviderOwner>(), Handler = handler };
 
 		GitHostingNotFoundException exception = await Assert.ThrowsExactlyAsync<GitHostingNotFoundException>(
@@ -459,14 +478,14 @@ public sealed class AzureDevOpsProviderTests
 			.ConfigureAwait(false);
 
 		Assert.AreEqual(HttpStatusCode.NotFound, exception.StatusCode);
-		StringAssert.Contains(exception.ResponseBody, "not found");
+		AssertCarriesTheCapturedError(exception);
 	}
 
 	[TestMethod]
 	public async Task TranslatesAnyOtherFailureToGitHostingRequestExceptionAsync()
 	{
 		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
-			.Respond(HttpStatusCode.InternalServerError, "{\"message\":\"Something went wrong\"}", ("Content-Type", "application/json"));
+			.Respond(HttpStatusCode.InternalServerError, Fixture("azure-devops-error.json"), ("Content-Type", "application/json"));
 		AzureDevOpsProvider provider = new() { Owner = "contoso".As<GitProviderOwner>(), Handler = handler };
 
 		GitHostingRequestException exception = await Assert.ThrowsExactlyAsync<GitHostingRequestException>(
@@ -474,7 +493,7 @@ public sealed class AzureDevOpsProviderTests
 			.ConfigureAwait(false);
 
 		Assert.AreEqual(HttpStatusCode.InternalServerError, exception.StatusCode);
-		StringAssert.Contains(exception.ResponseBody, "Something went wrong");
+		AssertCarriesTheCapturedError(exception);
 	}
 
 	[TestMethod]
@@ -484,7 +503,7 @@ public sealed class AzureDevOpsProviderTests
 		// a single 403 test would pin only one branch of Translate's 403 routing and leave the other
 		// free to regress. No X-RateLimit-* header is queued here at all.
 		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
-			.Respond((HttpStatusCode)403, "{\"message\":\"Access Denied\"}", ("Content-Type", "application/json"));
+			.Respond((HttpStatusCode)403, Fixture("azure-devops-error.json"), ("Content-Type", "application/json"));
 		AzureDevOpsProvider provider = new() { Owner = "contoso".As<GitProviderOwner>(), Handler = handler };
 
 		GitHostingAuthenticationException exception = await Assert.ThrowsExactlyAsync<GitHostingAuthenticationException>(
@@ -492,7 +511,7 @@ public sealed class AzureDevOpsProviderTests
 			.ConfigureAwait(false);
 
 		Assert.AreEqual((HttpStatusCode)403, exception.StatusCode);
-		StringAssert.Contains(exception.ResponseBody, "Access Denied");
+		AssertCarriesTheCapturedError(exception);
 	}
 
 	[TestMethod]
