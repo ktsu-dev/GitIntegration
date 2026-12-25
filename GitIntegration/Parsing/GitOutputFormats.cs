@@ -65,13 +65,16 @@ internal static class GitOutputFormats
 	/// the reference was created with.
 	/// </para>
 	/// <para>
-	/// The last field, <c>%(upstream:track,nobracket)</c>, is <c>gone</c> when the branch tracks an
-	/// upstream that no longer exists, and otherwise empty or an ahead/behind summary. Every
-	/// invocation runs under <c>LC_ALL=C</c>, so the word is not translated.
+	/// The last field, <c>%(upstream)</c>, is the upstream's full reference name, and is empty when the
+	/// branch tracks nothing. The parser reports the upstream as gone when that reference is not in the
+	/// same listing, which is why a listing of local branches still names <c>refs/remotes</c>.
+	/// <c>%(upstream:track)</c> would say <c>gone</c> directly, but for every upstream that does exist it
+	/// counts how far the branch is ahead and behind, walking history once per branch: about 700 ms
+	/// rather than 3 ms for 200 diverged branches, for counts nothing here reads (#319).
 	/// </para>
 	/// </remarks>
 	internal const string ForEachRefFormat =
-		"%(refname)%1f%(refname:lstrip=2)%1f%(objectname)%1f%(upstream:lstrip=2)%1f%(HEAD)%1f%(symref)%1f%(upstream:track,nobracket)";
+		"%(refname)%1f%(refname:lstrip=2)%1f%(objectname)%1f%(upstream:lstrip=2)%1f%(HEAD)%1f%(symref)%1f%(upstream)";
 
 	/// <summary>
 	/// The <c>for-each-ref</c> format for tags: name, the reference's own object id, the
