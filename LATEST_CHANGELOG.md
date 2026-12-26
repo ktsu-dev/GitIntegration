@@ -1,7 +1,7 @@
-## v4.5.3 (patch)
+## v4.5.4 (patch)
 
-Changes since v4.5.2:
+Changes since v4.5.3:
 
-- Report an Azure DevOps sign-in redirect as an authentication failure [patch] (Claude)
-- Let a caller's cancellation reach every GitHub request [patch] (Claude)
+- Rename a local that hid the destination constructor parameter (Claude)
+- Remove what a timed-out or cancelled clone created [patch] (Claude)
 
