@@ -114,6 +114,94 @@ public class GitPatchRoundTripTests
 	}
 
 	[TestMethod]
+	public async Task UnstagingOneHunkKeepsAStagedModeChangeAsync()
+	{
+		// A staged edit plus chmod +x: unstaging one hunk must leave the executable bit staged, as it
+		// leaves the other hunk (ktsu-dev/GitIntegration#272). update-index --chmod sets the index mode
+		// directly, so this holds on Windows too, where core.filemode is false.
+		await IntegrationGitFixture.RequireGitAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+
+		using TemporaryRepository repository = new();
+		GitClient client = IntegrationGitFixture.CreateClient();
+		GitRepository seeded = await SeedAsync(client, repository, []).ConfigureAwait(false);
+
+		string[] lines = [.. Enumerable.Range(1, 30).Select(number => $"{number}")];
+		repository.WriteFile("f.sh", string.Join('\n', lines) + "\n");
+		await CommitAllAsync(seeded).ConfigureAwait(false);
+
+		lines[1] = "2 changed";
+		lines[27] = "28 changed";
+		repository.WriteFile("f.sh", string.Join('\n', lines) + "\n");
+		_ = await seeded.Add().All()
+			.ExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+		await RunGitAsync(seeded, "update-index", "--chmod=+x", "f.sh").ConfigureAwait(false);
+
+		GitRepository opened = await client.OpenAsync(repository.Root).ConfigureAwait(false);
+		GitFilePatch file = (await opened.Patch().Staged().ExecuteAsync().ConfigureAwait(false)).Files.Single();
+
+		Assert.AreEqual(2, file.Hunks.Count, "The fixture must produce two hunks, or this proves nothing.");
+		StringAssert.Contains(file.Header, "new mode 100755", "The fixture must stage a mode change, or this proves nothing.");
+
+		_ = await opened.Apply(file.PatchFor([file.Hunks[0]])).ToIndex().Reversed().ExecuteAsync().ConfigureAwait(false);
+
+		Assert.AreEqual("100755", await ReadIndexModeAsync(opened, "f.sh").ConfigureAwait(false));
+
+		IReadOnlyList<GitDiffEntry> staged = await opened.Diff().Staged().WithLineCounts()
+			.ExecuteAsync().ConfigureAwait(false);
+		Assert.AreEqual(1, staged.Single().Insertions, "Only the line-28 change stays staged.");
+
+		// Every hunk still carries the whole header, so unstaging the rest takes the mode with it.
+		GitFilePatch rest = (await opened.Patch().Staged().ExecuteAsync().ConfigureAwait(false)).Files.Single();
+		_ = await opened.Apply(rest.PatchFor(rest.Hunks)).ToIndex().Reversed().ExecuteAsync().ConfigureAwait(false);
+
+		Assert.AreEqual("100644", await ReadIndexModeAsync(opened, "f.sh").ConfigureAwait(false));
+	}
+
+	[TestMethod]
+	public async Task StagingOneHunkLeavesAnUnstagedModeChangeUnstagedAsync()
+	{
+		// The mirror image of the test above: an unstaged edit plus chmod +x, and one hunk staged.
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Inconclusive("A working-tree mode change needs a filesystem with an executable bit.");
+			return;
+		}
+
+		await IntegrationGitFixture.RequireGitAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+
+		using TemporaryRepository repository = new();
+		GitClient client = IntegrationGitFixture.CreateClient();
+		GitRepository seeded = await SeedAsync(client, repository, [("core.filemode", "true")]).ConfigureAwait(false);
+
+		string[] lines = [.. Enumerable.Range(1, 30).Select(number => $"{number}")];
+		repository.WriteFile("f.sh", string.Join('\n', lines) + "\n");
+		await CommitAllAsync(seeded).ConfigureAwait(false);
+
+		lines[1] = "2 changed";
+		lines[27] = "28 changed";
+		repository.WriteFile("f.sh", string.Join('\n', lines) + "\n");
+		File.SetUnixFileMode(
+			Path.Join(repository.Root.WeakString, "f.sh"),
+			UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+			UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+			UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+		GitRepository opened = await client.OpenAsync(repository.Root).ConfigureAwait(false);
+		GitFilePatch file = (await opened.Patch().ExecuteAsync().ConfigureAwait(false)).Files.Single();
+
+		Assert.AreEqual(2, file.Hunks.Count, "The fixture must produce two hunks, or this proves nothing.");
+		StringAssert.Contains(file.Header, "new mode 100755", "The fixture must change the mode, or this proves nothing.");
+
+		_ = await opened.Apply(file.PatchFor([file.Hunks[0]])).ToIndex().ExecuteAsync().ConfigureAwait(false);
+
+		Assert.AreEqual("100644", await ReadIndexModeAsync(opened, "f.sh").ConfigureAwait(false));
+
+		IReadOnlyList<GitDiffEntry> staged = await opened.Diff().Staged().WithLineCounts()
+			.ExecuteAsync().ConfigureAwait(false);
+		Assert.AreEqual(1, staged.Single().Insertions, "Only the line-2 change was staged.");
+	}
+
+	[TestMethod]
 	public async Task CheckedReportsFailureWhenTheWorkingTreeMovedAsync()
 	{
 		await IntegrationGitFixture.RequireGitAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
@@ -573,6 +661,17 @@ public class GitPatchRoundTripTests
 			TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
 
 		Assert.IsTrue(result.Success, $"git {string.Join(' ', arguments)} failed");
+	}
+
+	/// <summary>Reads the mode the index records for a path, as <c>ls-files -s</c> prints it.</summary>
+	/// <param name="repository">The repository to read.</param>
+	/// <param name="path">The path to look up.</param>
+	/// <returns>The six-digit octal mode.</returns>
+	private async Task<string> ReadIndexModeAsync(GitRepository repository, string path)
+	{
+		string entry = await new GitTextBuilder(repository.ProcessRunner!, repository.LocalPath, "ls-files", "-s", "--", path)
+			.ExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+		return entry.Split(' ')[0];
 	}
 
 	/// <summary>Stages everything in the working tree and commits it.</summary>

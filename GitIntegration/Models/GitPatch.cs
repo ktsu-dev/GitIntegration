@@ -143,6 +143,12 @@ public sealed record GitFilePatch
 	/// every hunk is given. A subset is written as a plain modification of <see cref="Path"/>, so
 	/// that reverse-applying it to the index unstages only those hunks and leaves the rename staged.
 	/// </para>
+	/// <para>
+	/// A mode change, such as <c>chmod +x</c>, is likewise kept only when every hunk is given: a
+	/// subset is written without the <c>old mode</c> and <c>new mode</c> lines, so staging or
+	/// unstaging some hunks leaves the mode where it is. A mode-only change has no hunks, so it
+	/// cannot be staged through this method.
+	/// </para>
 	/// </remarks>
 	/// <param name="hunks">The hunks to include.</param>
 	/// <returns>The patch text.</returns>
@@ -167,9 +173,14 @@ public sealed record GitFilePatch
 		// A renamed or copied file's header moves the path as well as carrying the hunks. Writing
 		// it under only some of the hunks would apply, or with --reverse undo, the whole rename
 		// alongside the chosen lines, so a subset goes out as a plain change to the new path.
-		bool partialRename = OriginalPath is not null && Hunks.Any(hunk => !wanted.Contains(hunk));
+		bool partial = Hunks.Any(hunk => !wanted.Contains(hunk));
+		bool partialRename = partial && OriginalPath is not null;
 
-		StringBuilder builder = new(partialRename ? ModificationHeaderForNewPath() : Header);
+		// git applies a header's old mode / new mode lines whatever hunks follow them, so a subset
+		// written under them would stage, or with --reverse unstage, the whole mode change alongside
+		// the chosen lines (ktsu-dev/GitIntegration#272). A subset leaves the mode as it is.
+		string header = partialRename ? ModificationHeaderForNewPath() : Header;
+		StringBuilder builder = new(partial ? WithoutModeChangeLines(header) : header);
 		int emitted = 0;
 
 		foreach (GitHunk hunk in Hunks.Where(wanted.Contains))
@@ -190,7 +201,8 @@ public sealed record GitFilePatch
 	/// <summary>
 	/// Rewrites <see cref="Header"/> as a plain modification of the new path: both sides of the
 	/// <c>diff --git</c>, <c>---</c> and <c>+++</c> lines name it, and the similarity, rename and
-	/// copy lines are dropped. Every other line, the index and mode lines included, is kept.
+	/// copy lines are dropped. Every other line, the index and mode lines included, is kept;
+	/// <see cref="PatchFor"/> drops the mode lines separately.
 	/// </summary>
 	/// <returns>The rewritten header.</returns>
 	private string ModificationHeaderForNewPath()
@@ -242,6 +254,17 @@ public sealed record GitFilePatch
 
 		return builder.ToString();
 	}
+
+	/// <summary>
+	/// Drops the <c>old mode</c> and <c>new mode</c> lines from a header. The <c>index</c> line of
+	/// a header with a mode change carries no mode, so nothing else names one.
+	/// </summary>
+	/// <param name="header">The header to rewrite.</param>
+	/// <returns>The header without its mode-change lines.</returns>
+	private static string WithoutModeChangeLines(string header) =>
+		string.Join('\n', header.Split('\n').Where(line =>
+			!line.StartsWith("old mode ", StringComparison.Ordinal) &&
+			!line.StartsWith("new mode ", StringComparison.Ordinal)));
 
 	private static bool IsRenameOrCopyLine(string line) =>
 		line.StartsWith("similarity index ", StringComparison.Ordinal) ||

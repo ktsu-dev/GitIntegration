@@ -73,6 +73,40 @@ public class GitPatchTests
 			RenameHeader + HunkOne.Text + HunkTwo.Text,
 			RenamedFileWithTwoHunks.PatchFor([HunkOne, HunkTwo]));
 
+	private const string ModeChangeHeader =
+		"diff --git a/f.txt b/f.txt\nold mode 100644\nnew mode 100755\nindex 92dfa21..81f8caa\n--- a/f.txt\n+++ b/f.txt\n";
+
+	[TestMethod]
+	public void PatchForSomeHunksOfAModeChangeLeavesTheModeOut()
+	{
+		// git applies the mode lines whatever hunks follow them (ktsu-dev/GitIntegration#272).
+		string patch = (FileWithTwoHunks with { Header = ModeChangeHeader }).PatchFor([HunkTwo]);
+
+		Assert.AreEqual(
+			"diff --git a/f.txt b/f.txt\nindex 92dfa21..81f8caa\n--- a/f.txt\n+++ b/f.txt\n" + HunkTwo.Text,
+			patch);
+	}
+
+	[TestMethod]
+	public void PatchForEveryHunkOfAModeChangeKeepsTheModeLines() =>
+		Assert.AreEqual(
+			ModeChangeHeader + HunkOne.Text + HunkTwo.Text,
+			(FileWithTwoHunks with { Header = ModeChangeHeader }).PatchFor([HunkOne, HunkTwo]));
+
+	[TestMethod]
+	public void PatchForSomeHunksOfARenameWithAModeChangeLeavesBothOut()
+	{
+		GitFilePatch file = RenamedFileWithTwoHunks with
+		{
+			Header = "diff --git a/a.txt b/b.txt\nold mode 100644\nnew mode 100755\nsimilarity index 93%\n"
+				+ "rename from a.txt\nrename to b.txt\nindex 92dfa21..81f8caa\n--- a/a.txt\n+++ b/b.txt\n",
+		};
+
+		Assert.AreEqual(
+			"diff --git a/b.txt b/b.txt\nindex 92dfa21..81f8caa\n--- a/b.txt\n+++ b/b.txt\n" + HunkOne.Text,
+			file.PatchFor([HunkOne]));
+	}
+
 	[TestMethod]
 	public void PatchForSomeHunksOfAQuotedRenameKeepsTheQuoting()
 	{
