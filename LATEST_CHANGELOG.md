@@ -1,8 +1,7 @@
-## v4.5.2 (patch)
+## v4.5.3 (patch)
 
-Changes since v4.5.1:
+Changes since v4.5.2:
 
-- Leave a submodule that is only dirty out of Patch() [patch] (Claude)
-- Leave the mode out of a patch for some of a file's hunks [patch] (Claude)
-- Pin UTF-8 for Log and Commit whatever the host's i18n encoding [patch] (Claude)
+- Report an Azure DevOps sign-in redirect as an authentication failure [patch] (Claude)
+- Let a caller's cancellation reach every GitHub request [patch] (Claude)
 
