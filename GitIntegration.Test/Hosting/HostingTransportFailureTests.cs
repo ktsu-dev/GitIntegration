@@ -136,13 +136,16 @@ public sealed class HostingTransportFailureTests
 	[TestMethod]
 	[DataRow(HostingCall.DeviceFlowRequestDeviceCode)]
 	[DataRow(HostingCall.DeviceFlowWaitForToken)]
+	[DataRow(HostingCall.GitHubGetRepositories)]
+	[DataRow(HostingCall.GitHubGetPullRequests)]
+	[DataRow(HostingCall.GitHubCreatePullRequest)]
 	[DataRow(HostingCall.AzureDevOpsGetRepositories)]
 	[DataRow(HostingCall.AzureDevOpsGetPullRequests)]
 	[DataRow(HostingCall.AzureDevOpsCreatePullRequest)]
 	public async Task LetsTheCallersOwnCancellationThroughAsync(HostingCall call)
 	{
-		// The GitHub provider is absent: Octokit takes no token, so a request in flight there cannot
-		// be cancelled by the caller at all.
+		// Octokit's methods take no token, so the GitHub rows prove the provider links the caller's
+		// token into each request itself (ktsu-dev/GitIntegration#232).
 		using HangingHandler handler = new();
 		using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(
 			TestContext.CancellationTokenSource.Token);
