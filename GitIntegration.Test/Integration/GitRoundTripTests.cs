@@ -489,6 +489,53 @@ public class GitRoundTripTests
 	}
 
 	[TestMethod]
+	public async Task LogAndCommitIgnoreTheHostsEncodingSettingsAsync()
+	{
+		// i18n.commitEncoding makes git record the message under that charset's encoding header, and
+		// i18n.logOutputEncoding (which defaults to it) makes log re-encode names and messages into it.
+		// The library writes and reads UTF-8, so without pinning both, a Latin-1 host gets "Jos\uFFFD"
+		// back from Log() and mojibake written into history by Commit() (ktsu-dev/GitIntegration#246).
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository temporary = new();
+		GitRepository repository = await InitializeAsync(temporary, cancellationToken).ConfigureAwait(false);
+		IGitProcessRunner runner = repository.ProcessRunner!;
+
+		// A UTF-8 commit made before the host's setting, as almost all history is.
+		temporary.WriteFile("a.txt", "one\n");
+		_ = await repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await repository.Commit("caf\u00E9".As<GitCommitMessage>())
+			.WithAuthor("Jos\u00E9".As<GitAuthorName>(), AuthorEmail)
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		_ = await new GitTextBuilder(runner, repository.LocalPath, "config", "i18n.commitEncoding", "ISO-8859-1")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		IReadOnlyList<GitCommit> history = await repository.Log().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		Assert.AreEqual(1, history.Count);
+		Assert.AreEqual("caf\u00E9", history[0].Subject);
+		Assert.AreEqual("Jos\u00E9", history[0].Author.Name?.WeakString);
+
+		temporary.WriteFile("b.txt", "two\n");
+		_ = await repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		GitCommit second = await repository.Commit("na\u00EFve".As<GitCommitMessage>())
+			.WithAuthor("Jos\u00E9".As<GitAuthorName>(), AuthorEmail)
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		Assert.AreEqual("na\u00EFve", second.Subject);
+		Assert.AreEqual("Jos\u00E9", second.Author.Name?.WeakString);
+
+		// The object itself must be UTF-8 with no encoding header, so every other reader agrees.
+		string raw = await new GitTextBuilder(runner, repository.LocalPath, "cat-file", "commit", "HEAD")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		Assert.IsFalse(raw.Contains("\nencoding ", StringComparison.Ordinal), raw);
+		StringAssert.Contains(raw, "na\u00EFve");
+	}
+
+	[TestMethod]
 	public async Task LogForPathIgnoresTheHostsFollowSettingAsync()
 	{
 		// With log.follow=true git follows renames whenever exactly one path is given, so the history of

@@ -39,6 +39,7 @@ public class GitCommitBuilderTests
 			"--no-pager",
 			"-c", "core.quotepath=false",
 			"-c", "color.ui=false",
+			"-c", "i18n.commitEncoding=UTF-8",
 			"commit",
 			"--cleanup=whitespace",
 			"--message", "subject here",
