@@ -32,7 +32,7 @@ public class GitPatchBuilderTests
 			"--src-prefix=a/",
 			"--dst-prefix=b/",
 			"--submodule=short",
-			"--ignore-submodules=none",
+			"--ignore-submodules=dirty",
 			"-U3",
 			"--inter-hunk-context=0",
 			"--no-renames",

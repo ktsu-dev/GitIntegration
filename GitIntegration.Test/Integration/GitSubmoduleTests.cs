@@ -268,6 +268,73 @@ public class GitSubmoduleTests
 	}
 
 	[TestMethod]
+	public async Task PatchLeavesOutASubmoduleThatIsOnlyDirtyAsync()
+	{
+		// A submodule with uncommitted edits but an unmoved HEAD came out as a "-dirty" gitlink hunk
+		// that Apply().ToIndex() staged with exit 0 while changing nothing, so "Stage hunk" in a
+		// source-control view succeeded forever (ktsu-dev/GitIntegration#173). Status() and Diff()
+		// still report the submodule, so a caller can see it has work in it.
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository subDirectory = new();
+		using TemporaryRepository superDirectory = new();
+
+		GitRepository sub = await CreateRepositoryAsync(subDirectory, "s.txt", cancellationToken).ConfigureAwait(false);
+		GitRepository super = await CreateRepositoryAsync(superDirectory, "m.txt", cancellationToken).ConfigureAwait(false);
+
+		await AddSubmoduleAsync(super, sub.LocalPath!, "libs/sub", cancellationToken).ConfigureAwait(false);
+
+		superDirectory.WriteFile("libs/sub/s.txt", "edited\n");
+		superDirectory.WriteFile("libs/sub/untracked.txt", "new\n");
+
+		RelativeFilePath submodulePath = "libs/sub".As<RelativeFilePath>();
+
+		IReadOnlyList<GitDiffEntry> diff = await super.Diff().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.Contains(entry => entry.Path == submodulePath, diff, "The fixture must dirty the submodule, or this proves nothing.");
+
+		GitPatch patch = await super.Patch().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		Assert.IsEmpty(patch.Files, "Patch() handed out a hunk that stages nothing.");
+	}
+
+	[TestMethod]
+	public async Task PatchStagesASubmoduleThatMovedAndIsDirtyAsync()
+	{
+		// Moved and dirty: the gitlink change is still in the patch, and staging it records the new
+		// commit (ktsu-dev/GitIntegration#173).
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository subDirectory = new();
+		using TemporaryRepository superDirectory = new();
+
+		GitRepository sub = await CreateRepositoryAsync(subDirectory, "s.txt", cancellationToken).ConfigureAwait(false);
+		GitRepository super = await CreateRepositoryAsync(superDirectory, "m.txt", cancellationToken).ConfigureAwait(false);
+
+		await AddSubmoduleAsync(super, sub.LocalPath!, "libs/sub", cancellationToken).ConfigureAwait(false);
+
+		GitRepository checkout = new()
+		{
+			LocalPath = Path.Join(superDirectory.RootPath, "libs", "sub").As<AbsoluteDirectoryPath>(),
+			ProcessRunner = super.ProcessRunner,
+		};
+		await IntegrationGitFixture.ConfigureIdentityAsync(checkout, AuthorName, AuthorEmail, cancellationToken)
+			.ConfigureAwait(false);
+		GitCommitSha moved = await CommitInSubmoduleAsync(checkout, superDirectory, Main, "two\n", cancellationToken).ConfigureAwait(false);
+		superDirectory.WriteFile("libs/sub/untracked.txt", "new\n");
+
+		GitPatch patch = await super.Patch().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		GitFilePatch file = patch.Files.Single();
+		Assert.AreEqual("libs/sub".As<RelativeFilePath>(), file.Path);
+
+		_ = await super.Apply(file.PatchFor(file.Hunks)).ToIndex().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		string entry = await new GitTextBuilder(super.ProcessRunner!, super.LocalPath, "ls-files", "-s", "--", "libs/sub")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		StringAssert.Contains(entry, moved.WeakString, "Staging the hunk did not record the submodule's new commit.");
+	}
+
+	[TestMethod]
 	public async Task WithDepthIsIgnoredForALocalPathSubmoduleButNotForAFileUrlAsync()
 	{
 		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;

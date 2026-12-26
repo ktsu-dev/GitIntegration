@@ -416,9 +416,12 @@ Non-obvious, load-bearing design points:
     `GitCommandBuilder.BuildArguments` already pins — same reasoning, and this was the one verb still
     leaving a host-configurable default unspecified. `WithUntrackedFiles(...)` replaces the default
     rather than joining it, so the vector never carries two `--untracked-files` values.
-    `Status()`, `Diff()` and `Patch()` likewise pin `--ignore-submodules=none`: a host's
+    `Status()` and `Diff()` likewise pin `--ignore-submodules=none`: a host's
     `diff.ignoreSubmodules=all` would otherwise hide a submodule's new commits and untracked files,
-    and `Status()` would report clean over unpushed submodule work (#190). `Commit().StageTrackedFiles()`
+    and `Status()` would report clean over unpushed submodule work (#190). `Patch()` pins
+    `--ignore-submodules=dirty`, which overrides the host the same way but leaves out a submodule
+    that is only dirty: its `-dirty` gitlink hunk stages nothing, and `git apply` still exits 0 (#173).
+    `Commit().StageTrackedFiles()`
     has no such flag, so it passes `-c diff.ignoreSubmodules=none` ahead of `commit --all` instead (#290).
     `Checkout()` pins `--no-recurse-submodules` unless `RecursingSubmodules()` was called: checkout
     honours a host's `submodule.recurse=true`, which would otherwise make `Force()` discard uncommitted
