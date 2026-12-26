@@ -189,26 +189,160 @@ internal sealed class GitCloneBuilder(
 	}
 
 	/// <inheritdoc />
-	public override Task<GitRepository> ExecuteAsync(CancellationToken cancellationToken = default)
+	/// <remarks>
+	/// A clone stopped by <see cref="GitOptions.Timeout"/> or by <paramref name="cancellationToken"/>
+	/// has what it created removed before the exception reaches the caller. See
+	/// <see cref="RemoveWhatTheCloneCreatedAsync"/>.
+	/// </remarks>
+	public override async Task<GitRepository> ExecuteAsync(CancellationToken cancellationToken = default)
 	{
 		ThrowIfDestinationOccupied();
-		return base.ExecuteAsync(cancellationToken);
+
+		bool existedBefore = _fileSystem.Directory.Exists(_destination.WeakString);
+
+		try
+		{
+			return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is GitTimeoutException or OperationCanceledException)
+		{
+			await RemoveWhatTheCloneCreatedAsync(existedBefore).ConfigureAwait(false);
+			throw;
+		}
 	}
 
 	/// <inheritdoc />
-	public override Task<GitResult<GitRepository>> TryExecuteAsync(CancellationToken cancellationToken = default)
+	/// <remarks>
+	/// A clone stopped by <see cref="GitOptions.Timeout"/> or by <paramref name="cancellationToken"/>
+	/// has what it created removed before the exception reaches the caller. See
+	/// <see cref="RemoveWhatTheCloneCreatedAsync"/>.
+	/// </remarks>
+	public override async Task<GitResult<GitRepository>> TryExecuteAsync(CancellationToken cancellationToken = default)
 	{
 		if (IsDestinationOccupied())
 		{
-			return Task.FromResult(GitResult<GitRepository>.FromError(new GitCommandError
+			return GitResult<GitRepository>.FromError(new GitCommandError
 			{
 				ExitCode = -1,
 				Arguments = [],
 				StandardError = DestinationOccupiedMessage,
-			}));
+			});
 		}
 
-		return base.TryExecuteAsync(cancellationToken);
+		bool existedBefore = _fileSystem.Directory.Exists(_destination.WeakString);
+
+		try
+		{
+			return await base.TryExecuteAsync(cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is GitTimeoutException or OperationCanceledException)
+		{
+			await RemoveWhatTheCloneCreatedAsync(existedBefore).ConfigureAwait(false);
+			throw;
+		}
+	}
+
+	/// <summary>
+	/// Removes what a clone that was stopped part-way left in the destination.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// A timeout or a cancellation kills git rather than asking it to stop, so git's own clean-up
+	/// never runs and a partial <c>.git</c> stays behind. <c>IsClonedAsync()</c> and <c>Status()</c>
+	/// then both report it as a valid clone of an empty repository, and a retry fails the
+	/// occupied-destination check (ktsu-dev/GitIntegration#253).
+	/// </para>
+	/// <para>
+	/// Only a destination this call could have filled is touched: the occupied-destination check has
+	/// already refused one that held anything. A destination that did not exist is removed whole; one
+	/// that existed, and so was empty, is emptied and kept. Best effort: a file that cannot be removed
+	/// is left in place, and the timeout or cancellation still reaches the caller unchanged.
+	/// </para>
+	/// <para>
+	/// A killed process can still be exiting, and writing, when the exception arrives, so a removal
+	/// that fails is retried a few times, briefly apart, before it is given up on.
+	/// </para>
+	/// </remarks>
+	/// <param name="existedBefore">Whether the destination existed, empty, before the clone started.</param>
+	/// <returns>A task that completes when the removal has succeeded or been given up on.</returns>
+	private async Task RemoveWhatTheCloneCreatedAsync(bool existedBefore)
+	{
+		const int Attempts = 10;
+
+		for (int attempt = 1; attempt <= Attempts; attempt++)
+		{
+			if (TryRemoveWhatTheCloneCreated(existedBefore) || attempt == Attempts)
+			{
+				return;
+			}
+
+			// No cancellation token: the caller's is already signalled, and this wait is what lets
+			// the clean-up it asked for finish.
+			await Task.Delay(TimeSpan.FromMilliseconds(100)).ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>Makes one attempt at <see cref="RemoveWhatTheCloneCreatedAsync"/>.</summary>
+	/// <param name="existedBefore">Whether the destination existed, empty, before the clone started.</param>
+	/// <returns><see langword="true"/> when nothing the clone created is left.</returns>
+	private bool TryRemoveWhatTheCloneCreated(bool existedBefore)
+	{
+		string destinationPath = _destination.WeakString;
+
+		try
+		{
+			if (!_fileSystem.Directory.Exists(destinationPath))
+			{
+				return true;
+			}
+
+			ClearReadOnly(destinationPath);
+
+			if (!existedBefore)
+			{
+				_fileSystem.Directory.Delete(destinationPath, recursive: true);
+				return true;
+			}
+
+			foreach (string entry in _fileSystem.Directory.GetFileSystemEntries(destinationPath))
+			{
+				if (_fileSystem.Directory.Exists(entry) &&
+					!_fileSystem.File.GetAttributes(entry).HasFlag(System.IO.FileAttributes.ReparsePoint))
+				{
+					_fileSystem.Directory.Delete(entry, recursive: true);
+				}
+				else
+				{
+					_fileSystem.File.Delete(entry);
+				}
+			}
+
+			return _fileSystem.Directory.GetFileSystemEntries(destinationPath).Length == 0;
+		}
+		catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+		{
+			// Best effort, as the remarks say. The caller's exception is the one that matters.
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// Clears the read-only attribute git puts on pack and loose-object files, which would otherwise
+	/// stop a recursive delete on Windows.
+	/// </summary>
+	/// <param name="directory">The directory whose files to clear.</param>
+	private void ClearReadOnly(string directory)
+	{
+		foreach (string file in _fileSystem.Directory.EnumerateFiles(directory, "*", System.IO.SearchOption.AllDirectories))
+		{
+			System.IO.FileAttributes attributes = _fileSystem.File.GetAttributes(file);
+
+			if (attributes.HasFlag(System.IO.FileAttributes.ReadOnly) &&
+				!attributes.HasFlag(System.IO.FileAttributes.ReparsePoint))
+			{
+				_fileSystem.File.SetAttributes(file, attributes & ~System.IO.FileAttributes.ReadOnly);
+			}
+		}
 	}
 
 	private string DestinationOccupiedMessage =>
@@ -222,6 +356,11 @@ internal sealed class GitCloneBuilder(
 	/// non-empty, leaving no directory behind; this check exists so a clone that cannot possibly
 	/// succeed fails before paying its network cost. It is inherently racy — a directory can appear
 	/// between this check and the clone — so git's refusal, not this, is the authority.
+	/// <para>
+	/// "Leaving no directory behind" holds only when git fails on its own. A clone killed by a
+	/// timeout or a cancellation never runs git's clean-up, so <see cref="RemoveWhatTheCloneCreatedAsync"/>
+	/// does it instead, and a retry to the same destination then passes this check.
+	/// </para>
 	/// </remarks>
 	private bool IsDestinationOccupied() =>
 		_fileSystem.Directory.Exists(_destination.WeakString) &&
