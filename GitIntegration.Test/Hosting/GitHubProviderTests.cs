@@ -6,6 +6,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 
 using ktsu.CredentialCache;
@@ -101,6 +103,58 @@ public sealed class GitHubProviderTests
 		$$"""
 		{"id":90000002,"login":"{{login}}","type":"{{type}}"}
 		""";
+
+	/// <summary>
+	/// Serves the first page of a paged listing with a <c>Link</c> to a second, then holds the second
+	/// request open until it is cancelled, recording how many requests arrived.
+	/// </summary>
+	private sealed class FirstPageThenHangHandler(string firstPage) : HttpMessageHandler
+	{
+		private int _requestCount;
+
+		public int RequestCount => Volatile.Read(ref _requestCount);
+
+		public TaskCompletionSource SecondPageRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			if (Interlocked.Increment(ref _requestCount) == 1)
+			{
+				HttpResponseMessage response = new(HttpStatusCode.OK)
+				{
+					Content = new StringContent(firstPage, System.Text.Encoding.UTF8, "application/json"),
+				};
+				_ = response.Headers.TryAddWithoutValidation("Link", "<https://api.github.com/users/example-user/repos?page=2>; rel=\"next\"");
+				return response;
+			}
+
+			SecondPageRequested.TrySetResult();
+			await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+			throw new InvalidOperationException("Unreachable: the delay only ends by cancellation.");
+		}
+	}
+
+	[TestMethod]
+	public async Task CancellingAfterTheFirstPageAbandonsTheListingAsync()
+	{
+		// ktsu-dev/GitIntegration#232: Octokit pages through GetAllForUser without the caller's token,
+		// so before the fix the second request ignored a cancellation and the call never returned.
+		using FirstPageThenHangHandler handler = new(SingleRepositoryArray("example-repo"));
+		GitHubProvider provider = new() { Owner = "example-user".As<GitProviderOwner>(), Handler = handler };
+		using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+			TestContext.CancellationTokenSource.Token);
+
+		Task<IReadOnlyList<GitRepository>> listing = provider.GetRepositoriesAsync(cancellation.Token);
+		await handler.SecondPageRequested.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+		await cancellation.CancelAsync().ConfigureAwait(false);
+
+		Task finished = await Task.WhenAny(listing, Task.Delay(TimeSpan.FromSeconds(10), TestContext.CancellationTokenSource.Token)).ConfigureAwait(false);
+		Assert.AreSame(listing, finished, "GetRepositoriesAsync kept waiting on the second page after the caller cancelled.");
+
+		OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(() => listing).ConfigureAwait(false);
+		Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+		Assert.AreEqual(2, handler.RequestCount);
+	}
 
 	[TestMethod]
 	public async Task AppliesATokenCredentialToTheRequestAsync()

@@ -107,7 +107,7 @@ public sealed class GitHubProvider : GitProvider
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
-		(GitHubClient client, IDisposable createdTransport) = CreateClient();
+		(GitHubClient client, IDisposable createdTransport) = CreateClient(cancellationToken);
 		using IDisposable transport = createdTransport;
 
 		try
@@ -228,7 +228,7 @@ public sealed class GitHubProvider : GitProvider
 		Ensure.NotNull(repositoryAddress.Value);
 		cancellationToken.ThrowIfCancellationRequested();
 
-		(GitHubClient client, IDisposable createdTransport) = CreateClient();
+		(GitHubClient client, IDisposable createdTransport) = CreateClient(cancellationToken);
 		using IDisposable transport = createdTransport;
 
 		try
@@ -268,7 +268,7 @@ public sealed class GitHubProvider : GitProvider
 		Ensure.NotNull(specification);
 		cancellationToken.ThrowIfCancellationRequested();
 
-		(GitHubClient client, IDisposable createdTransport) = CreateClient();
+		(GitHubClient client, IDisposable createdTransport) = CreateClient(cancellationToken);
 		using IDisposable transport = createdTransport;
 
 		try
@@ -362,17 +362,22 @@ public sealed class GitHubProvider : GitProvider
 	/// strand yet.
 	/// </para>
 	/// </remarks>
+	/// <param name="callToken">
+	/// The caller's token. Octokit's API takes none, so it is handed to <see cref="NonOwningHandler"/>,
+	/// which links it into every request the client sends: cancelling it abandons the request in flight
+	/// and every page still to come (ktsu-dev/GitIntegration#232).
+	/// </param>
 	/// <returns>
 	/// A client ready to issue requests, with this provider's credential applied, paired with the
 	/// transport the caller must dispose once done with the client.
 	/// </returns>
-	private (GitHubClient Client, IDisposable Transport) CreateClient()
+	private (GitHubClient Client, IDisposable Transport) CreateClient(CancellationToken callToken)
 	{
 		Credentials credentials = ToOctokitCredentials(ResolveCredential());
 		ProductHeaderValue product = new(ToProductName(ApplicationName));
 
 		HttpMessageHandler transport = Handler ?? DefaultHandler;
-		HttpClientAdapter adapter = new(() => new NonOwningHandler(transport));
+		HttpClientAdapter adapter = new(() => new NonOwningHandler(transport, callToken));
 
 		GitHubClient client = new(new Connection(product, adapter)) { Credentials = credentials };
 
@@ -425,15 +430,36 @@ public sealed class GitHubProvider : GitProvider
 	/// Only this provider needs it. <see cref="GitProvider.CreateHttpClient"/> says the same thing
 	/// with <see cref="HttpClient(HttpMessageHandler, bool)"/>'s own <c>disposeHandler</c> flag,
 	/// which <see cref="HttpClientAdapter"/> has no equivalent of.
+	/// <para>
+	/// It is also where the caller's token reaches the wire. Octokit's methods take no
+	/// <see cref="CancellationToken"/>, and the one it passes to <see cref="SendAsync"/> is never the
+	/// caller's, so every request is sent under a token linked from both. A cancellation the caller
+	/// asked for is rethrown carrying the caller's own token, as <see cref="AzureDevOpsProvider"/>'s
+	/// requests already report it.
+	/// </para>
 	/// </remarks>
 	/// <param name="inner">The handler to forward every request to. Never disposed by this instance.</param>
-	private sealed class NonOwningHandler(HttpMessageHandler inner) : HttpMessageHandler
+	/// <param name="callToken">The caller's token, observed by every request alongside Octokit's own.</param>
+	private sealed class NonOwningHandler(HttpMessageHandler inner, CancellationToken callToken) : HttpMessageHandler
 	{
 		private readonly HttpMessageInvoker _invoker = new(inner, disposeHandler: false);
 
 		/// <inheritdoc/>
-		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-			_invoker.SendAsync(request, cancellationToken);
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			callToken.ThrowIfCancellationRequested();
+
+			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(callToken, cancellationToken);
+
+			try
+			{
+				return await _invoker.SendAsync(request, linked.Token).ConfigureAwait(false);
+			}
+			catch (OperationCanceledException exception) when (callToken.IsCancellationRequested)
+			{
+				throw new OperationCanceledException(exception.Message, exception, callToken);
+			}
+		}
 
 		/// <inheritdoc/>
 		protected override void Dispose(bool disposing)
