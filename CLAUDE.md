@@ -443,6 +443,13 @@ Non-obvious, load-bearing design points:
     commit as empty. `whitespace` is git's own default for a message that never opens an editor, so
     the stored message on an unconfigured host is unchanged.
 
+17. **`Log()` passes `--encoding=UTF-8`, and `Commit()` passes `-c i18n.commitEncoding=UTF-8`.**
+    The library writes argv and decodes standard output as UTF-8. With `i18n.logOutputEncoding` (or
+    `i18n.commitEncoding`, which it defaults to) set to another charset, git re-encodes names and
+    messages into it, and `Log()` and `Commit()`'s read-back report `Jos�`. With
+    `i18n.commitEncoding` set, git records the UTF-8 argv bytes under that charset's `encoding`
+    header, which is mojibake in history that only a rewrite can undo (#246).
+
 **Hosting layer.** `GitProvider` is an abstract base with two implementations: `GitHubProvider` over
 Octokit, and `AzureDevOpsProvider` over a raw `HttpClient` — Azure DevOps has no client library this
 library uses (see the dependency note below). Both go through the same shape: every request-issuing

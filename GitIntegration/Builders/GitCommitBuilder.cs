@@ -182,6 +182,12 @@ internal sealed class GitCommitBuilder(
 			arguments.Add("diff.ignoreSubmodules=none");
 		}
 
+		// The message and author reach git as UTF-8 argv bytes, which i18n.commitEncoding would record
+		// under another charset's encoding header, writing mojibake into history that only a rewrite
+		// can undo (ktsu-dev/GitIntegration#246). Pinned here for the same reason as above.
+		arguments.Add("-c");
+		arguments.Add("i18n.commitEncoding=UTF-8");
+
 		arguments.Add("commit");
 
 		if (_stageTrackedFiles)

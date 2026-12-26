@@ -171,6 +171,11 @@ internal sealed class GitLogBuilder(IGitProcessRunner runner, AbsoluteDirectoryP
 		// log.follow makes git follow renames whenever exactly one path is given, so ForPath would return
 		// a different history on a host that sets it, and disagree with RevList().ForPath for the same path.
 		arguments.Add("--no-follow");
+
+		// i18n.logOutputEncoding (or i18n.commitEncoding, which it defaults to) makes git re-encode names
+		// and messages into that charset, while the parser decodes UTF-8, so a Latin-1 host would read
+		// "José" back as "Jos\uFFFD" (ktsu-dev/GitIntegration#246). Commit()'s read-back shares this.
+		arguments.Add("--encoding=UTF-8");
 		arguments.Add("-z");
 		arguments.Add("--format=" + GitOutputFormats.LogFormat);
 

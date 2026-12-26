@@ -31,6 +31,7 @@ public class GitLogBuilderTests
 			"log",
 			"--no-show-signature",
 			"--no-follow",
+			"--encoding=UTF-8",
 			"-z",
 			ExpectedFormat,
 		];
