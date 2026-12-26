@@ -57,6 +57,18 @@ public sealed class AzureDevOpsProvider : GitProvider
 	private const int PullRequestPageSize = 100;
 
 	/// <summary>
+	/// The request header that asks Azure DevOps to answer an authentication failure with a
+	/// <c>401</c> rather than a <c>302</c> to its sign-in page.
+	/// </summary>
+	/// <remarks>
+	/// Checked live against dev.azure.com (ktsu-dev/GitIntegration#176): a bad or missing credential
+	/// gets <c>302</c>, <c>text/html</c> and a <c>Location</c> on a <c>_signin</c> endpoint, while the
+	/// same request with <c>X-TFS-FedAuthRedirect: Suppress</c> gets <c>401</c> and a JSON body
+	/// whose <c>message</c> names the failure.
+	/// </remarks>
+	private const string SuppressSignInRedirectHeader = "X-TFS-FedAuthRedirect";
+
+	/// <summary>
 	/// The transport every <see cref="AzureDevOpsProvider"/> call shares when no
 	/// <see cref="GitProvider.Handler"/> was injected.
 	/// </summary>
@@ -152,7 +164,7 @@ public sealed class AzureDevOpsProvider : GitProvider
 		using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "Azure DevOps", cancellationToken).ConfigureAwait(false);
 		string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-		if (!response.IsSuccessStatusCode)
+		if (!response.IsSuccessStatusCode || IsSignInAnswer(response))
 		{
 			throw Translate(response, body);
 		}
@@ -215,7 +227,7 @@ public sealed class AzureDevOpsProvider : GitProvider
 			using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "Azure DevOps", cancellationToken).ConfigureAwait(false);
 			string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-			if (!response.IsSuccessStatusCode)
+			if (!response.IsSuccessStatusCode || IsSignInAnswer(response))
 			{
 				throw Translate(response, body);
 			}
@@ -292,7 +304,7 @@ public sealed class AzureDevOpsProvider : GitProvider
 		using HttpResponseMessage response = await HostingTransport.SendAsync(client, request, "Azure DevOps", cancellationToken).ConfigureAwait(false);
 		string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-		if (!response.IsSuccessStatusCode)
+		if (!response.IsSuccessStatusCode || IsSignInAnswer(response))
 		{
 			throw Translate(response, body);
 		}
@@ -439,8 +451,15 @@ public sealed class AzureDevOpsProvider : GitProvider
 	/// </remarks>
 	/// <param name="request">The request to apply the credential to.</param>
 	/// <param name="credential">This provider's resolved credential.</param>
+	/// <seealso cref="SuppressSignInRedirectHeader"/>
 	private static void ApplyAuthentication(HttpRequestMessage request, HostingCredential credential)
 	{
+		// Without this header Azure DevOps answers a missing, expired or rejected credential with a
+		// 302 to its sign-in page, not a 401. With it, the same request gets a 401 whose JSON body
+		// ExtractMessage reads (ktsu-dev/GitIntegration#176). Sent for every credential kind, the
+		// unauthenticated one included, which gets the same redirect for a private organization.
+		request.Headers.Add(SuppressSignInRedirectHeader, "Suppress");
+
 		switch (credential.Kind)
 		{
 			case HostingCredentialKind.Token:
@@ -610,6 +629,17 @@ public sealed class AzureDevOpsProvider : GitProvider
 			|| response.Headers.Contains("X-RateLimit-Remaining")
 			|| response.Headers.Contains("X-RateLimit-Reset");
 
+		if (IsSignInAnswer(response))
+		{
+			// The body is a sign-in page, not an error message: an HTML "Object moved" stub for the
+			// redirect, or the page itself for a 203. It stays on ResponseBody, out of Message.
+			return new GitHostingAuthenticationException(
+				$"Azure DevOps sent the request to its sign-in page ({(int)statusCode} {response.ReasonPhrase}): the credential is missing, expired or not authorized for {Owner.WeakString}.",
+				Name,
+				statusCode,
+				responseBody);
+		}
+
 		string message = ExtractMessage(responseBody);
 
 		if (statusCode == HttpStatusCode.TooManyRequests || (statusCode == HttpStatusCode.Forbidden && hasRateLimitHeaders))
@@ -628,6 +658,32 @@ public sealed class AzureDevOpsProvider : GitProvider
 		}
 
 		return new GitHostingRequestException(message, Name, statusCode, responseBody);
+	}
+
+	/// <summary>
+	/// Reports whether Azure DevOps answered with its sign-in flow rather than the resource asked for.
+	/// </summary>
+	/// <remarks>
+	/// <see cref="SuppressSignInRedirectHeader"/> should keep both answers from arriving, so this is
+	/// the defence behind it: a redirect whose <c>Location</c> names a <c>_signin</c> endpoint, or a
+	/// <c>203 Non-Authoritative Information</c>, which Azure DevOps sends with a sign-in page and
+	/// which would otherwise count as success and fail to parse as the expected JSON.
+	/// </remarks>
+	/// <param name="response">The response to inspect.</param>
+	/// <returns><see langword="true"/> when the response is a sign-in answer; otherwise, <see langword="false"/>.</returns>
+	private static bool IsSignInAnswer(HttpResponseMessage response)
+	{
+		int status = (int)response.StatusCode;
+
+		if (response.StatusCode == HttpStatusCode.NonAuthoritativeInformation)
+		{
+			return true;
+		}
+
+		Uri? location = response.Headers.Location;
+		return status is >= 300 and < 400
+			&& location is not null
+			&& location.OriginalString.Contains("_signin", StringComparison.OrdinalIgnoreCase);
 	}
 
 	/// <summary>
