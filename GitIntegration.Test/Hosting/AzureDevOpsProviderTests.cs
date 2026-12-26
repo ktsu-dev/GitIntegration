@@ -495,6 +495,106 @@ public sealed class AzureDevOpsProviderTests
 		StringAssert.Contains(exception.ResponseBody, "Access Denied");
 	}
 
+	private const string SignInRedirectBody =
+		"<html><head><title>Object moved</title></head><body><h2>Object moved to <a href=\"https://spsprodwus24.vssps.visualstudio.com/_signin?realm=dev.azure.com\">here</a>.</h2></body></html>";
+
+	private const string SignInLocation = "https://spsprodwus24.vssps.visualstudio.com/_signin?realm=dev.azure.com&reply_to=https%3A%2F%2Fdev.azure.com%2Fcontoso%2F";
+
+	public enum AzureDevOpsCall
+	{
+		GetRepositories,
+		GetPullRequests,
+		CreatePullRequest,
+	}
+
+	private static Task InvokeAsync(AzureDevOpsCall call, FakeHttpMessageHandler handler, System.Threading.CancellationToken cancellationToken)
+	{
+		AzureDevOpsProvider provider = new()
+		{
+			Owner = "contoso".As<GitProviderOwner>(),
+			Project = "ExampleProject".As<AzureDevOpsProjectName>(),
+			Handler = handler,
+		};
+		GitRepositoryName repository = "example-repo".As<GitRepositoryName>();
+
+		return call switch
+		{
+			AzureDevOpsCall.GetRepositories => provider.GetRepositoriesAsync(cancellationToken),
+			AzureDevOpsCall.GetPullRequests => provider.GetPullRequestsAsync(repository, cancellationToken),
+			AzureDevOpsCall.CreatePullRequest => provider.CreatePullRequest(repository)
+				.From("feature".As<GitBranchName>())
+				.Into("main".As<GitBranchName>())
+				.Titled("A title".As<GitPullRequestTitle>())
+				.ExecuteAsync(cancellationToken),
+			_ => throw new ArgumentOutOfRangeException(nameof(call)),
+		};
+	}
+
+	[TestMethod]
+	[DataRow(AzureDevOpsCall.GetRepositories)]
+	[DataRow(AzureDevOpsCall.GetPullRequests)]
+	[DataRow(AzureDevOpsCall.CreatePullRequest)]
+	public async Task AsksAzureDevOpsNotToRedirectToSignInAsync(AzureDevOpsCall call)
+	{
+		// ktsu-dev/GitIntegration#176: without this header a bad or missing credential is answered
+		// with a 302 to the sign-in page rather than a 401 with a JSON message.
+		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
+			.Respond(HttpStatusCode.Unauthorized, "{\"message\":\"TF400813: The user is not authorized to access this resource.\"}", ("Content-Type", "application/json"));
+
+		_ = await Assert.ThrowsExactlyAsync<GitHostingAuthenticationException>(
+			() => InvokeAsync(call, handler, TestContext.CancellationTokenSource.Token)).ConfigureAwait(false);
+
+		Assert.AreEqual("Suppress", handler.Requests[0].Headers["X-TFS-FedAuthRedirect"]);
+	}
+
+	[TestMethod]
+	[DataRow(AzureDevOpsCall.GetRepositories)]
+	[DataRow(AzureDevOpsCall.GetPullRequests)]
+	[DataRow(AzureDevOpsCall.CreatePullRequest)]
+	public async Task TranslatesARedirectToSignInToGitHostingAuthenticationExceptionAsync(AzureDevOpsCall call)
+	{
+		// What an expired PAT gets when the suppress header is not honoured: a 302 to _signin with an
+		// HTML stub, which used to surface as GitHostingRequestException with the HTML as its Message.
+		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
+			.Respond(HttpStatusCode.Redirect, SignInRedirectBody, ("Content-Type", "text/html; charset=utf-8"), ("Location", SignInLocation));
+
+		GitHostingAuthenticationException exception = await Assert.ThrowsExactlyAsync<GitHostingAuthenticationException>(
+			() => InvokeAsync(call, handler, TestContext.CancellationTokenSource.Token)).ConfigureAwait(false);
+
+		Assert.AreEqual(HttpStatusCode.Redirect, exception.StatusCode);
+		Assert.AreEqual(SignInRedirectBody, exception.ResponseBody);
+		Assert.IsFalse(exception.Message.Contains("<html", StringComparison.OrdinalIgnoreCase), exception.Message);
+		StringAssert.Contains(exception.Message, "sign-in");
+	}
+
+	[TestMethod]
+	public async Task TranslatesANonAuthoritativeSignInPageToGitHostingAuthenticationExceptionAsync()
+	{
+		// A 203 counts as success to IsSuccessStatusCode, so the sign-in page used to reach the JSON
+		// parser and surface as an unparsable body.
+		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
+			.Respond(HttpStatusCode.NonAuthoritativeInformation, "<html><body>Sign in to your account</body></html>", ("Content-Type", "text/html"));
+
+		GitHostingAuthenticationException exception = await Assert.ThrowsExactlyAsync<GitHostingAuthenticationException>(
+			() => InvokeAsync(AzureDevOpsCall.GetRepositories, handler, TestContext.CancellationTokenSource.Token)).ConfigureAwait(false);
+
+		Assert.AreEqual(HttpStatusCode.NonAuthoritativeInformation, exception.StatusCode);
+	}
+
+	[TestMethod]
+	public async Task LeavesARedirectElsewhereAsARequestFailureAsync()
+	{
+		// Only a redirect into the sign-in flow says the credential failed; any other one is still
+		// reported as the unexpected answer it is.
+		using FakeHttpMessageHandler handler = new FakeHttpMessageHandler()
+			.Respond(HttpStatusCode.Redirect, string.Empty, ("Location", "https://dev.azure.com/contoso-renamed/_apis/git/repositories"));
+
+		GitHostingRequestException exception = await Assert.ThrowsExactlyAsync<GitHostingRequestException>(
+			() => InvokeAsync(AzureDevOpsCall.GetRepositories, handler, TestContext.CancellationTokenSource.Token)).ConfigureAwait(false);
+
+		Assert.AreEqual(HttpStatusCode.Redirect, exception.StatusCode);
+	}
+
 	[TestMethod]
 	public async Task TranslatesATooManyRequestsResponseToGitHostingRateLimitExceptionAsync()
 	{
