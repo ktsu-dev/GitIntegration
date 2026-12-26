@@ -208,8 +208,13 @@ internal sealed class GitPatchBuilder(IGitProcessRunner runner, AbsoluteDirector
 		arguments.Add("--submodule=short");
 
 		// And diff.ignoreSubmodules=all would leave the gitlink out of the patch altogether, so the
-		// submodule's change could never be staged from it (ktsu-dev/GitIntegration#190).
-		arguments.Add("--ignore-submodules=none");
+		// submodule's change could never be staged from it (ktsu-dev/GitIntegration#190). Like the
+		// other pins, this overrides diff.ignoreSubmodules and submodule.<name>.ignore. It is "dirty"
+		// rather than "none" because a submodule with uncommitted work but an unmoved HEAD comes out
+		// as a "-dirty" gitlink hunk that apply stages with exit 0 while changing nothing
+		// (ktsu-dev/GitIntegration#173). A moved gitlink is still reported, and Status() and Diff()
+		// still report the dirty submodule.
+		arguments.Add("--ignore-submodules=dirty");
 
 		if (_staged)
 		{
