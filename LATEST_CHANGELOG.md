@@ -1,7 +1,6 @@
-## v4.5.4 (patch)
+## v4.5.5 (patch)
 
-Changes since v4.5.3:
+Changes since v4.5.4:
 
-- Rename a local that hid the destination constructor parameter (Claude)
-- Remove what a timed-out or cancelled clone created [patch] (Claude)
+- Detect a gone upstream without counting ahead/behind [patch] (Claude)
 
