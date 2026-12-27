@@ -33,11 +33,14 @@ public class GitBranchParserTests
 		"refs/remotes/origin/release/HEAD" + Us + "origin/release/HEAD" + Us + LocalSha + Us + Us + " " + Us + Us + "\n";
 
 	// A branch tracking origin/side after origin/side was deleted and pruned, one whose upstream
-	// is ahead of it, and one that tracks nothing.
+	// exists, one that tracks nothing, and one whose upstream is the local branch main
+	// (branch.<name>.remote=.). The last field is %(upstream), the upstream's full reference name.
 	private const string GoneUpstream =
-		"refs/heads/x" + Us + "x" + Us + LocalSha + Us + "origin/side" + Us + " " + Us + Us + "gone\n" +
-		"refs/heads/main" + Us + "main" + Us + LocalSha + Us + "origin/main" + Us + "*" + Us + Us + "behind 1\n" +
-		"refs/heads/local" + Us + "local" + Us + LocalSha + Us + Us + " " + Us + Us + "\n";
+		"refs/heads/x" + Us + "x" + Us + LocalSha + Us + "origin/side" + Us + " " + Us + Us + "refs/remotes/origin/side\n" +
+		"refs/heads/main" + Us + "main" + Us + LocalSha + Us + "origin/main" + Us + "*" + Us + Us + "refs/remotes/origin/main\n" +
+		"refs/heads/local" + Us + "local" + Us + LocalSha + Us + Us + " " + Us + Us + "\n" +
+		"refs/heads/topic" + Us + "topic" + Us + LocalSha + Us + "main" + Us + " " + Us + Us + "refs/heads/main\n" +
+		"refs/remotes/origin/main" + Us + "origin/main" + Us + RemoteSha + Us + Us + " " + Us + Us + "\n";
 
 	[TestMethod]
 	public void ReportsABranchWhoseUpstreamIsGone()
@@ -48,6 +51,28 @@ public class GitBranchParserTests
 		Assert.IsTrue(branches[0].IsUpstreamGone);
 		Assert.IsFalse(branches[1].IsUpstreamGone);
 		Assert.IsFalse(branches[2].IsUpstreamGone);
+	}
+
+	[TestMethod]
+	public void ReportsAnUpstreamThatIsALocalBranchAsPresent()
+	{
+		IReadOnlyList<GitBranch> branches = GitBranchParser.Parse(GoneUpstream);
+
+		GitBranch topic = branches.Single(branch => branch.Name == "topic".As<GitBranchName>());
+		Assert.AreEqual("main".As<GitBranchName>(), topic.Upstream);
+		Assert.IsFalse(topic.IsUpstreamGone);
+	}
+
+	[TestMethod]
+	public void LocalOnlyLeavesOutRemoteBranchesButStillUsesThemForGone()
+	{
+		// origin/main is read to know main's upstream exists, then left out of the result.
+		IReadOnlyList<GitBranch> branches = GitBranchParser.Parse(GoneUpstream, localOnly: true);
+
+		Assert.AreEqual(4, branches.Count);
+		Assert.IsFalse(branches.Any(branch => branch.IsRemote));
+		Assert.IsTrue(branches.Single(branch => branch.Name == "x".As<GitBranchName>()).IsUpstreamGone);
+		Assert.IsFalse(branches.Single(branch => branch.Name == "main".As<GitBranchName>()).IsUpstreamGone);
 	}
 
 	[TestMethod]

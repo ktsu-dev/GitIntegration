@@ -21,13 +21,18 @@ internal static class GitBranchParser
 	/// Parses unit-separated reference records.
 	/// </summary>
 	/// <param name="output">Everything git wrote to standard output.</param>
+	/// <param name="localOnly">
+	/// Whether to return only local branches. The remote-tracking records are still read, because an
+	/// upstream is gone exactly when its reference is missing from the listing.
+	/// </param>
 	/// <returns>The branches, in the order git listed them.</returns>
 	/// <exception cref="GitParseException">A record did not have the expected shape.</exception>
-	internal static IReadOnlyList<GitBranch> Parse(string output)
+	internal static IReadOnlyList<GitBranch> Parse(string output, bool localOnly = false)
 	{
 		Ensure.NotNull(output);
 
-		List<GitBranch> branches = [];
+		List<string[]> records = [];
+		HashSet<string> listedRefNames = new(StringComparer.Ordinal);
 
 		foreach (string line in output.Split('\n'))
 		{
@@ -45,8 +50,21 @@ internal static class GitBranchParser
 				throw new GitParseException($"Malformed for-each-ref record: '{record}'.");
 			}
 
+			records.Add(fields);
+			_ = listedRefNames.Add(fields[0]);
+		}
+
+		List<GitBranch> branches = [];
+
+		foreach (string[] fields in records)
+		{
 			string fullRefName = fields[0];
 			bool isRemote = fullRefName.StartsWith(RemotePrefix, StringComparison.Ordinal);
+
+			if (isRemote && localOnly)
+			{
+				continue;
+			}
 
 			// refs/remotes/<remote>/HEAD is a symbolic reference naming the remote's default
 			// branch, not a branch of its own, so leaving it in reports a branch called
@@ -72,9 +90,10 @@ internal static class GitBranchParser
 				IsCurrent = string.Equals(fields[4], "*", StringComparison.Ordinal),
 				IsRemote = isRemote,
 
-				// %(upstream:track,nobracket) is "gone" when the configured upstream doesn't exist,
-				// the same state Status() reports for the checked-out branch.
-				IsUpstreamGone = string.Equals(fields[6], "gone", StringComparison.Ordinal),
+				// %(upstream) names the configured upstream's reference, which no longer exists when
+				// it is missing from a listing that covers refs/heads and refs/remotes. That is the
+				// same state Status() reports for the checked-out branch.
+				IsUpstreamGone = fields[6].Length != 0 && !listedRefNames.Contains(fields[6]),
 			});
 		}
 

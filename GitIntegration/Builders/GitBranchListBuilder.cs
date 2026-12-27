@@ -37,11 +37,17 @@ internal sealed class GitBranchListBuilder(IGitProcessRunner runner, AbsoluteDir
 	private const string RemotePrefix = "refs/remotes";
 
 	private string[] _prefixes = [LocalPrefix, RemotePrefix];
+	private bool _localOnly;
 
 	/// <inheritdoc />
+	/// <remarks>
+	/// Still lists <c>refs/remotes</c>, and leaves those records out when parsing, because a local
+	/// branch's upstream is gone exactly when its reference is missing from the listing.
+	/// </remarks>
 	public IGitBranchListBuilder LocalOnly()
 	{
-		_prefixes = [LocalPrefix];
+		_prefixes = [LocalPrefix, RemotePrefix];
+		_localOnly = true;
 		return this;
 	}
 
@@ -49,6 +55,7 @@ internal sealed class GitBranchListBuilder(IGitProcessRunner runner, AbsoluteDir
 	public IGitBranchListBuilder RemoteOnly()
 	{
 		_prefixes = [RemotePrefix];
+		_localOnly = false;
 		return this;
 	}
 
@@ -70,5 +77,5 @@ internal sealed class GitBranchListBuilder(IGitProcessRunner runner, AbsoluteDir
 
 	/// <inheritdoc />
 	protected override IReadOnlyList<GitBranch> ParseResult(GitProcessResult result) =>
-		GitBranchParser.Parse(Ensure.NotNull(result).StandardOutput);
+		GitBranchParser.Parse(Ensure.NotNull(result).StandardOutput, _localOnly);
 }

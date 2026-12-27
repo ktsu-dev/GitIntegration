@@ -919,6 +919,42 @@ public class GitRemoteSyncTests
 	}
 
 	[TestMethod]
+	public async Task BranchesReportsAnUpstreamThatIsALocalBranchAsPresentAsync()
+	{
+		// branch.<name>.remote=. makes another local branch the upstream. Its reference is under
+		// refs/heads, so it must count as present, and as gone once that branch is deleted.
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository remoteDirectory = new();
+		using TemporaryRepository workingDirectory = new();
+
+		AbsoluteDirectoryPath remote = await CreateBareRemoteAsync(remoteDirectory, cancellationToken).ConfigureAwait(false);
+		GitRepository repository = await CreateWorkingCopyAsync(workingDirectory, remote, cancellationToken).ConfigureAwait(false);
+		IGitProcessRunner runner = repository.ProcessRunner!;
+		GitBranchName topic = "topic".As<GitBranchName>();
+		GitBranchName basis = "basis".As<GitBranchName>();
+
+		_ = await CommitFileAsync(repository, workingDirectory, "a.txt", "one\n", "first", cancellationToken).ConfigureAwait(false);
+		_ = await repository.CreateBranch(basis).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await new GitTextBuilder(runner, repository.LocalPath, "branch", "--track", "topic", "basis")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		IReadOnlyList<GitBranch> branches = await repository.Branches().LocalOnly().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		GitBranch tracking = branches.Single(branch => branch.Name == topic);
+		Assert.AreEqual(basis, tracking.Upstream);
+		Assert.IsFalse(tracking.IsUpstreamGone);
+
+		_ = await new GitTextBuilder(runner, repository.LocalPath, "branch", "-D", "basis")
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		IReadOnlyList<GitBranch> afterDelete = await repository.Branches().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		Assert.IsTrue(afterDelete.Single(branch => branch.Name == topic).IsUpstreamGone);
+	}
+
+	[TestMethod]
 	public async Task StatusReportsAnUpstreamDeletedOnTheRemoteAsGoneAsync()
 	{
 		// Once the remote branch is deleted, git can no longer count ahead/behind and reports neither,
