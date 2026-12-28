@@ -150,6 +150,56 @@ public class GitSubmoduleTests
 	}
 
 	[TestMethod]
+	public async Task AGitlinkWithNoGitmodulesMappingLeavesTheOtherSubmodulesStateIntactAsync()
+	{
+		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;
+		await IntegrationGitFixture.RequireGitAsync(cancellationToken).ConfigureAwait(false);
+
+		using TemporaryRepository subDirectory = new();
+		using TemporaryRepository superDirectory = new();
+
+		GitRepository sub = await CreateRepositoryAsync(subDirectory, "s.txt", cancellationToken).ConfigureAwait(false);
+		GitRepository super = await CreateRepositoryAsync(superDirectory, "m.txt", cancellationToken).ConfigureAwait(false);
+
+		await AddSubmoduleAsync(super, sub.LocalPath!, "libs/sub", cancellationToken).ConfigureAwait(false);
+
+		// A nested repository committed directly, as git's "embedded repository" warning describes:
+		// a gitlink with no .gitmodules entry, on which `git submodule status` dies with exit 128.
+		GitInitResult inner = await IntegrationGitFixture.CreateClient()
+			.Init(Path.Join(superDirectory.RootPath, "inner").As<AbsoluteDirectoryPath>())
+			.WithInitialBranch(Main)
+			.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		await IntegrationGitFixture.ConfigureIdentityAsync(inner.Repository, AuthorName, AuthorEmail, cancellationToken)
+			.ConfigureAwait(false);
+		superDirectory.WriteFile(Path.Join("inner", "i.txt"), "one\n");
+		_ = await inner.Repository.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await inner.Repository.Commit("i1".As<GitCommitMessage>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		_ = await super.Add().All().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		_ = await super.Commit("embed inner".As<GitCommitMessage>()).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		IReadOnlyList<GitSubmodule> executed =
+			await super.Submodules().ExecuteAsync(cancellationToken).ConfigureAwait(false);
+		GitResult<IReadOnlyList<GitSubmodule>> tried =
+			await super.Submodules().TryExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+		Assert.IsTrue(tried.Success);
+
+		foreach (IReadOnlyList<GitSubmodule> submodules in new[] { executed, tried.Value! })
+		{
+			Assert.AreEqual(2, submodules.Count);
+
+			GitSubmodule configured = submodules.Single(s => s.Path == "libs/sub".As<RelativeDirectoryPath>());
+			Assert.AreEqual(GitSubmoduleState.InSync, configured.State);
+			Assert.AreEqual(configured.Sha, configured.CheckedOutSha);
+
+			GitSubmodule unmapped = submodules.Single(s => s.Path == "inner".As<RelativeDirectoryPath>());
+			Assert.AreEqual(GitSubmoduleState.Unknown, unmapped.State);
+			Assert.IsNull(unmapped.CheckedOutSha);
+		}
+	}
+
+	[TestMethod]
 	public async Task IsClonedReportsASubmoduleCheckoutButNotTheDirectoryHoldingItAsync()
 	{
 		CancellationToken cancellationToken = TestContext.CancellationTokenSource.Token;

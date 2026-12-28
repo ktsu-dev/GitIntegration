@@ -5,6 +5,7 @@ namespace ktsu.GitIntegration.Test;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
 
 using ktsu.Semantics.Paths;
@@ -159,6 +160,7 @@ public class GitSubmoduleListBuilderTests
 		// missing embellishment. Unknown already means exactly "git did not say".
 		ScriptedGitProcessRunner runner = new ScriptedGitProcessRunner()
 			.Then(standardOutput: "160000 1f2bee80cfcf06ee5ba820b17fe3b6ddca460915 0\tlibs/sub\0")
+			.Then(standardError: "fatal: not a git repository\n", exitCode: 128)
 			.Then(standardError: "fatal: not a git repository\n", exitCode: 128);
 		GitSubmoduleListBuilder builder = new(runner, TestPaths.Root);
 
@@ -167,6 +169,39 @@ public class GitSubmoduleListBuilderTests
 
 		Assert.AreEqual(1, submodules.Count);
 		Assert.AreEqual(GitSubmoduleState.Unknown, submodules[0].State);
+	}
+
+	[TestMethod]
+	public async Task AsksEachGitlinkOnItsOwnWhenTheWholeRepositoryStatusFailsAsync()
+	{
+		// One gitlink with no .gitmodules mapping makes the whole-repository `submodule status` die
+		// with exit 128 (ktsu-dev/GitIntegration#191). Asking per path keeps the healthy submodule's
+		// state, and leaves only the unmapped one Unknown.
+		ScriptedGitProcessRunner runner = new ScriptedGitProcessRunner()
+			.Then(standardOutput:
+				"160000 1f2bee80cfcf06ee5ba820b17fe3b6ddca460915 0\tinner\0" +
+				"160000 2a3bee80cfcf06ee5ba820b17fe3b6ddca460916 0\tlibs/sub\0")
+			.Then(standardError: "fatal: no submodule mapping found in .gitmodules for path 'inner'\n", exitCode: 128)
+			.Then(standardError: "fatal: no submodule mapping found in .gitmodules for path 'inner'\n", exitCode: 128)
+			.Then(standardOutput: " 2a3bee80cfcf06ee5ba820b17fe3b6ddca460916 libs/sub (heads/main)\n");
+		GitSubmoduleListBuilder builder = new(runner, TestPaths.Root);
+
+		IReadOnlyList<GitSubmodule> submodules =
+			await builder.ExecuteAsync(TestContext.CancellationTokenSource.Token).ConfigureAwait(false);
+
+		Assert.AreEqual(2, submodules.Count);
+		Assert.AreEqual(GitSubmoduleState.Unknown, submodules[0].State);
+		Assert.IsNull(submodules[0].CheckedOutSha);
+		Assert.AreEqual(GitSubmoduleState.InSync, submodules[1].State);
+		Assert.AreEqual(submodules[1].Sha, submodules[1].CheckedOutSha);
+
+		Assert.HasCount(4, runner.Invocations);
+		Assert.AreEqual(
+			"--literal-pathspecs submodule status -- inner",
+			string.Join(' ', runner.Invocations[2].SkipWhile(static argument => argument != "--literal-pathspecs")));
+		Assert.AreEqual(
+			"--literal-pathspecs submodule status -- libs/sub",
+			string.Join(' ', runner.Invocations[3].SkipWhile(static argument => argument != "--literal-pathspecs")));
 	}
 
 	[TestMethod]
