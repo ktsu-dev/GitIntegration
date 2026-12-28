@@ -1,8 +1,9 @@
-## v4.5.6 (patch)
+## v4.5.7-pre.1 (prerelease)
 
-Changes since v4.5.5:
+Changes since v4.5.6:
 
-- [patch] Test the hosting error mapping and PR listing against captured fixtures (Claude)
-- Refuse a CheckingOut name git would check out as a detached HEAD [patch] (Claude)
-- Keep healthy submodules' state when one gitlink has no .gitmodules mapping [patch] (Claude)
+- Bump Polyfill from 11.0.2 to 12.2.0 (dependabot[bot])
+- Bump MSTest.Sdk from 4.3.3 to 4.5.3 (dependabot[bot])
+- Bump the microsoft group with 2 updates (dependabot[bot])
+- Pin ktsu SDKs to one version (github-actions[bot])
 
