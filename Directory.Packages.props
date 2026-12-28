@@ -10,8 +10,8 @@
     <PackageVersion Include="ktsu.RunCommand" Version="1.9.5" />
     <PackageVersion Include="ktsu.Semantics.Paths" Version="6.0.4" />
     <PackageVersion Include="ktsu.Semantics.Strings" Version="6.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.2" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.2" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Octokit" Version="14.0.0" />
     <PackageVersion Include="Polyfill" Version="11.0.2" />
     <PackageVersion Include="System.Text.Json" Version="9.0.13" />
