@@ -1,9 +1,6 @@
-## v4.5.7-pre.1 (prerelease)
+## v4.5.7-pre.2 (prerelease)
 
-Changes since v4.5.6:
+Changes since v4.5.7-pre.1:
 
-- Bump Polyfill from 11.0.2 to 12.2.0 (dependabot[bot])
-- Bump MSTest.Sdk from 4.3.3 to 4.5.3 (dependabot[bot])
-- Bump the microsoft group with 2 updates (dependabot[bot])
-- Pin ktsu SDKs to one version (github-actions[bot])
+- Bump Testably.Abstractions.FileSystem.Interface and Testably.Abstractions.Testing (dependabot[bot])
 

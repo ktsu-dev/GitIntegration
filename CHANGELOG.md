@@ -1,3 +1,9 @@
+## v4.5.7-pre.2 (prerelease)
+
+Changes since v4.5.7-pre.1:
+
+- Bump Testably.Abstractions.FileSystem.Interface and Testably.Abstractions.Testing (dependabot[bot])
+
 ## v4.5.7-pre.1 (prerelease)
 
 Changes since v4.5.6:
