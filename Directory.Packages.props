@@ -4,17 +4,17 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="ktsu.CredentialCache" Version="1.3.21" />
-    <PackageVersion Include="ktsu.Essentials" Version="2.10.7" />
-    <PackageVersion Include="ktsu.Essentials.FileSystemProviders.Native" Version="2.10.7" />
-    <PackageVersion Include="ktsu.RunCommand" Version="1.9.5" />
-    <PackageVersion Include="ktsu.Semantics.Paths" Version="6.0.4" />
-    <PackageVersion Include="ktsu.Semantics.Strings" Version="6.0.4" />
+    <PackageVersion Include="ktsu.CredentialCache" Version="1.4.8" />
+    <PackageVersion Include="ktsu.Essentials" Version="2.12.1" />
+    <PackageVersion Include="ktsu.Essentials.FileSystemProviders.Native" Version="2.12.1" />
+    <PackageVersion Include="ktsu.RunCommand" Version="1.9.6" />
+    <PackageVersion Include="ktsu.Semantics.Paths" Version="6.1.1" />
+    <PackageVersion Include="ktsu.Semantics.Strings" Version="6.1.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Octokit" Version="14.0.0" />
     <PackageVersion Include="Polyfill" Version="12.2.0" />
-    <PackageVersion Include="System.Text.Json" Version="9.0.13" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CrashDump" Version="1.7.2" />
     <PackageVersion Include="Microsoft.Testing.Extensions.Fakes" Version="17.14.1" />
     <PackageVersion Include="Microsoft.Testing.Extensions.HangDump" Version="1.7.2" />
