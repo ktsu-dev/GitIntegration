@@ -26,6 +26,10 @@ public class GitDiffBuilderTests
 			"--no-pager",
 			"-c", "core.quotepath=false",
 			"-c", "color.ui=false",
+
+			// Pinned so a host's diff.autoRefreshIndex=false cannot report a stat-dirty file as
+			// modified (ktsu-dev/GitIntegration#300).
+			"-c", "diff.autoRefreshIndex=true",
 			"diff",
 			"--name-status",
 			"-z",

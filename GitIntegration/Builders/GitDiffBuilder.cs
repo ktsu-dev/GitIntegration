@@ -176,6 +176,15 @@ internal sealed class GitDiffBuilder(IGitProcessRunner runner, AbsoluteDirectory
 				"revisions.");
 		}
 
+		// With diff.autoRefreshIndex=false, git diff skips refreshing stat information and reports a
+		// file whose stat changed but whose content did not (an editor save, touch, a build tool) as
+		// modified. With --numstat that phantom entry has no numstat record, so WithLineCounts fails
+		// the whole diff, and Diff and Status disagree depending on which ran first. A -c on the
+		// vector beats the value in any config file, and it has to precede the subcommand to be read
+		// at all (ktsu-dev/GitIntegration#300).
+		arguments.Add("-c");
+		arguments.Add("diff.autoRefreshIndex=true");
+
 		arguments.Add("diff");
 
 		// --name-status and --numstat are both display formats, and git lets the last one win rather
