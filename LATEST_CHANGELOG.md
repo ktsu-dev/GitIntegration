@@ -1,6 +1,7 @@
-## v4.5.7-pre.2 (prerelease)
+## v4.5.7 (patch)
 
-Changes since v4.5.7-pre.1:
+Changes since v4.5.6:
 
-- Bump Testably.Abstractions.FileSystem.Interface and Testably.Abstractions.Testing (dependabot[bot])
+- Pin diff.autoRefreshIndex=true so Diff() ignores stat-dirty files [patch] (Claude)
+- Count refs/prefetch as remote copies in the unpushed-work query [patch] (Claude)
 
